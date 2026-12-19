@@ -21,6 +21,7 @@
 #define APP_FONT_SYMBOL_MEDIUM (ui_font_icon(ICON_SYMBOL_MEDIUM)) /* 26 px */
 #define APP_FONT_SYMBOL_LARGE  (ui_font_icon(ICON_SYMBOL_LARGE))  /* 48 px */
 
+#define APP_SYMBOL_ALARM        "\xF3\xB0\x80\xA0" /* U+F0020 alarm */
 #define APP_SYMBOL_PLAY         "\xF3\xB0\x90\x8A" /* U+F040A play */
 #define APP_SYMBOL_PAUSE        "\xF3\xB0\x8F\xA4" /* U+F03E4 pause */
 #define APP_SYMBOL_STOP         "\xF3\xB0\x93\x9B" /* U+F04DB stop */

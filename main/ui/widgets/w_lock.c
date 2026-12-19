@@ -188,8 +188,8 @@ static void lock_render(w_lock_ctx_t *ctx)
 
     lv_label_set_text(ctx->state_label, ctx->unavailable ? ui_i18n_get("common.unavailable", "unavailable")
                                                          : ui_i18n_get(ha_lock_state_key(state), ctx->raw_state));
-    lv_obj_set_style_text_color(ctx->state_label, lv_color_hex(jammed ? APP_UI_COLOR_ERROR
-                                                               : APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->state_label, ui_style_text_on_surface(ctx->card, lv_color_hex(jammed ? APP_UI_COLOR_ERROR
+                                                               : APP_UI_COLOR_TEXT_MUTED)), LV_PART_MAIN);
     ui_style_action_button(ctx->open_btn, ctx->open_label, UI_CONTROL_ACTION, !ctx->unavailable && ctx->supports_open);
     ui_style_card_set_active(ctx->card, unsecured && !ctx->unavailable);
 }

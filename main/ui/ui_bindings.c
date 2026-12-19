@@ -442,6 +442,12 @@ esp_err_t ui_bindings_media_player_action(const char *entity_id, ui_bindings_med
     case UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE:
         service = "media_play_pause";
         break;
+    case UI_BINDINGS_MEDIA_ACTION_PLAY:
+        service = "media_play";
+        break;
+    case UI_BINDINGS_MEDIA_ACTION_PAUSE:
+        service = "media_pause";
+        break;
     case UI_BINDINGS_MEDIA_ACTION_STOP:
         service = "media_stop";
         break;
@@ -459,7 +465,11 @@ esp_err_t ui_bindings_media_player_action(const char *entity_id, ui_bindings_med
     snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", entity_id);
 
     esp_err_t err = ha_client_call_service(domain, service, payload);
-    if (err == ESP_OK && action == UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE) {
+    if (err == ESP_OK && action == UI_BINDINGS_MEDIA_ACTION_PLAY) {
+        ui_bindings_apply_optimistic_state_text(entity_id, "playing");
+    } else if (err == ESP_OK && action == UI_BINDINGS_MEDIA_ACTION_PAUSE) {
+        ui_bindings_apply_optimistic_state_text(entity_id, "paused");
+    } else if (err == ESP_OK && action == UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE) {
         ha_state_t current = {0};
         if (ha_model_get_state(entity_id, &current) && strcmp(current.state, "playing") == 0) {
             ui_bindings_apply_optimistic_state_text(entity_id, "paused");

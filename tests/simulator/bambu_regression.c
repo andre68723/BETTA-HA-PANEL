@@ -196,6 +196,11 @@ int sim_bambu_regression(void)
     state(&w, "sensor.test_printer", "idle");
     click(w.obj, "Pause");
     sent(3, NULL);
+    /* An offline printer shows no last temperatures, they would read as current. */
+    state(&w, "sensor.test_printer", "offline");
+    CHECK(label(w.obj, "Nozzle —") != NULL && label(w.obj, "Bed —") != NULL);
+    state(&w, "sensor.test_printer", "idle");
+    CHECK(label(w.obj, "Nozzle 220 °C") != NULL);
 
     state(&w, "sensor.test_printer", "running");
     lv_obj_set_size(w.obj, 640, 560);

@@ -460,7 +460,7 @@ static void energy_update_battery_title(energy_page_ctx_t *ctx)
     char title[48];
     const energy_value_slot_t *soc = &ctx->slots[ENERGY_SLOT_BATTERY_SOC];
     if (soc->configured && soc->valid) {
-        snprintf(title, sizeof(title), "%s %.0f %%", ui_i18n_get("energy.battery", "Battery"), (double)soc->value);
+        snprintf(title, sizeof(title), "%s %.0f\xC2\xA0%%", ui_i18n_get("energy.battery", "Battery"), (double)soc->value); /* no break before the % sign: a wrapped title left it alone on a line */
     } else {
         snprintf(title, sizeof(title), "%s", ui_i18n_get("energy.battery", "Battery"));
     }
@@ -628,16 +628,23 @@ static void energy_create_node(energy_page_ctx_t *ctx, int node_id, int cx, int 
     node->title_label = title_label;
 }
 
-static void energy_fit_node_value(energy_node_t *node, const char *text)
+/* the text without its recolor markup ("#RRGGBB text#"), as the label measures it */
+static void energy_strip_markup(const char *text, char *plain, size_t plain_size)
 {
-    /* fits on every board: the value shrinks from the value size through label and meta down to the board's minimum text size, which is below the meta size
-     * of the Tab5 and the larger user steps (the former ladder ended at 20 px) */
-    char plain[160]; size_t out = 0;
-    for (size_t i = 0; text[i] && out + 1 < sizeof(plain); i++) {
+    size_t out = 0;
+    for (size_t i = 0; text[i] && out + 1 < plain_size; i++) {
         if (text[i] == '#') { if (strlen(text + i) >= 8 && text[i + 7] == ' ') i += 7; continue; }
         plain[out++] = text[i];
     }
     plain[out] = '\0';
+}
+
+static void energy_fit_node_value(energy_node_t *node, const char *text)
+{
+    /* fits on every board: the value shrinks from the value size through label and meta down to the board's minimum text size, which is below the meta size
+     * of the Tab5 and the larger user steps (the former ladder ended at 20 px) */
+    char plain[160];
+    energy_strip_markup(text, plain, sizeof(plain));
     const lv_font_t *current = lv_obj_get_style_text_font(node->value_label, LV_PART_MAIN);
     const bool arrows = current == &s_arrow_value_font || current == &node->fitted_font;
     const lv_font_t *fonts[] = {ui_font_role(UI_TEXT_VALUE), ui_font_role(UI_TEXT_LABEL), ui_font_role(UI_TEXT_META),
@@ -654,7 +661,9 @@ static void energy_fit_node_value(energy_node_t *node, const char *text)
         }
         lv_point_t size; lv_text_get_size(&size, plain, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         chosen = fonts[i];
-        if (size.x <= lv_obj_get_width(node->circle) - ENERGY_VALUE_INSET &&
+        /* the second line of an arrow value sits low in the circle, where the chord is about 0.65 of the diameter */
+        const lv_coord_t room = arrows ? lv_obj_get_width(node->circle) * 65 / 100 : lv_obj_get_width(node->circle) - ENERGY_VALUE_INSET;
+        if (size.x <= room &&
             size.y <= lv_obj_get_height(node->circle) - 54) break;
     }
     if (arrows) {
@@ -1304,6 +1313,23 @@ static void energy_update_bidir_node(energy_node_t *node,
         (unsigned int)(color_in_hex & 0xFFFFFFu), arrow_in, in_text,
         (unsigned int)(color_out_hex & 0xFFFFFFu), arrow_out, out_text);
     energy_fit_node_value(node, buf);
+    /* Even at the smallest text size "-> 9.20 kWh" can be wider than the label of a small node (Tab5, larger steps) and
+     * would wrap into three lines: the space after each arrow is dropped and the label may use the 4 px margin of the
+     * 720 px boards on each side. */
+    char plain[160];
+    energy_strip_markup(buf, plain, sizeof(plain));
+    lv_point_t text_size;
+    lv_text_get_size(&text_size, plain, lv_obj_get_style_text_font(node->value_label, LV_PART_MAIN), 0, 0, LV_COORD_MAX,
+                     LV_TEXT_FLAG_NONE);
+    /* the label's own width is not laid out yet here: the node size and margin are the same constants it was created with */
+    const int label_w = ENERGY_NODE_SIZE - ENERGY_VALUE_INSET;
+    if (text_size.x + 2 > label_w) {
+        snprintf(buf, sizeof(buf), "#%06X %s%s#\n#%06X %s%s#",
+            (unsigned int)(color_in_hex & 0xFFFFFFu), arrow_in, in_text,
+            (unsigned int)(color_out_hex & 0xFFFFFFu), arrow_out, out_text);
+        lv_obj_set_width(node->value_label, ENERGY_NODE_SIZE - 8);
+        energy_fit_node_value(node, buf);
+    }
     lv_label_set_text(node->value_label, buf);
 
     /* Dominant direction determines the ring color. */

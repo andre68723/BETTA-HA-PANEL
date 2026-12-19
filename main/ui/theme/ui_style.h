@@ -30,6 +30,10 @@ ui_style_kind_t ui_style_get(void);
  * depth, while keeping its own shapes and opaque surface treatment. */
 bool ui_style_has_depth(void);
 bool ui_style_is_flat(void);
+/* A state colour (green, amber, red) as the colour of text on this object's own surface: the colour itself when it
+ * reaches 4.5:1 there, otherwise darkened or lightened until it does. Status colours are fill and outline colours first
+ * and fail as text on a light theme. */
+lv_color_t ui_style_text_on_surface(lv_obj_t *surface, lv_color_t color);
 bool ui_style_is_glow(void);
 bool ui_style_is_glass(void);
 bool ui_style_is_matte(void);

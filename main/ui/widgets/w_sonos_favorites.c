@@ -151,10 +151,7 @@ static void w_sonos_render(w_sonos_ctx_t *ctx)
         return;
     }
 
-    /* Just the player's state (e.g. "idle"), not "<entity_id> - idle": the card's own title
-     * already says which player this is, so the raw entity id here was pure technical clutter. */
-    const char *state = ctx->player_state[0] != '\0' ? ctx->player_state : ui_i18n_get("common.unavailable", "unavailable");
-    lv_label_set_text(ctx->status_label, state);
+    lv_label_set_text(ctx->status_label, ui_i18n_media_state(ctx->player_state));
 
     const bool has_favorites = ctx->favorite_count > 0U;
     if (has_favorites) {

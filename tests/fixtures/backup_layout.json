@@ -339,7 +339,8 @@
           "forecast_day_6_entity_id": "sensor.f",
           "forecast_day_7_entity_id": "sensor.g",
           "solar_forecast_bar_orientation": "horizontal",
-          "solar_forecast_bar_max_kwh": 20
+          "solar_forecast_bar_max_kwh": 20,
+          "solar_forecast_baseline_kwh": 15
         }
       ]
     },

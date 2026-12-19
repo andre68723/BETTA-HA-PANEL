@@ -24,7 +24,8 @@ void nav_layout_compute(nav_layout_t *out, int screen_w, int page_count, int sel
     const int avail = screen_w - 2 * NAV_MARGIN;
 
     if (n == 1) { /* a single page stays centered */
-        const int w = full_tab_w(title_w != NULL ? title_w[0] : 0, screen_w);
+        /* nothing competes for the bar: the title may take up to half of it before dots ("Widget preview" was "Widge...") */
+        const int w = clampi(NAV_TAB_OVERHEAD + (title_w != NULL ? title_w[0] : 0), NAV_HOME_MIN_W, screen_w / 2);
         out->tab[0] = (nav_tab_t){.x = (int16_t)((screen_w - w) / 2), .w = (int16_t)w, .show_title = true};
         return;
     }
@@ -57,7 +58,11 @@ void nav_layout_compute(nav_layout_t *out, int screen_w, int page_count, int sel
     /* compact mode: the shown page keeps its title, the rest are icons */
     out->compact = true;
     const int sel = (selected >= 0 && selected < n) ? selected : -1;
-    const int wide = sel >= 0 ? clampi(full_tab_w(title_w != NULL ? title_w[sel] : 0, screen_w), NAV_FULL_TAB_MIN_W, screen_w / 4) : 0;
+    /* the shown tab takes what its title needs, up to half of the bar, as long as every other tab keeps its icon width;
+     * never less than the quarter nav_layout_max_pages() reckons with */
+    const int room = avail - (n - 1) * (NAV_GAP + NAV_COMPACT_MIN_W);
+    const int wide_cap = room > screen_w / 4 ? (room < screen_w / 2 ? room : screen_w / 2) : screen_w / 4;
+    const int wide = sel >= 0 ? clampi(NAV_TAB_OVERHEAD + (title_w != NULL ? title_w[sel] : 0), NAV_FULL_TAB_MIN_W, wide_cap) : 0;
     const int small_count = sel >= 0 ? n - 1 : n;
     int small_w = small_count > 0 ? (avail - wide - (n - 1) * NAV_GAP) / small_count : NAV_COMPACT_MAX_W;
     small_w = clampi(small_w, NAV_COMPACT_MIN_W, NAV_COMPACT_MAX_W);

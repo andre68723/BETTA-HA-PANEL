@@ -174,7 +174,7 @@ WIDGETS = {
                     ("LED blocks (4-30, empty = 10)", "the number of segments; fewer on a short column"),
                     ("Range minimum, Range maximum", "the values the bar or arc fills between; the number shown is always the real state"),
                     ("Extra readouts", "only configured readouts are shown; choose a free one with Add assignment, then select its sensor; × removes it")],
-        "panel": ["Radial and horizontal show the extra readouts as small text, inside the arc or in a row under the bar when there is room.",
+        "panel": ["Radial and horizontal show the extra readouts as small text, inside the arc or in a row under the bar when there is room. Horizontal bars of tiles with one height are equally thick, with or without these readouts.",
                   "A distance in metres is shown in km.", "Read-only."],
     },
     "graph": {
@@ -222,7 +222,7 @@ WIDGETS = {
         "requirements": None,
         "options": [],
         "panel": ["The volume bar is a drag slider; minus, plus and play/pause act directly.",
-                  "The central Play/Pause button stays in the accent colour while available, including when paused or stopped. Its symbol shows the next action; Previous and Next stay neutral."],
+                  "Play/Pause is accented when the player can perform the shown action. Previous and Next stay neutral and require track skipping support while playing or paused. Disabled playback buttons stay in place."],
     },
     "parqet_portfolio": {
         "summary": "Shows a **Parqet portfolio** from its `sensor.*` entities: total value, gain, XIRR, dividends and the largest holdings.",
@@ -341,10 +341,15 @@ WIDGETS = {
         "options": [("Optional entities", "only configured roles are shown; Add assignment offers the next free day, so days are filled in order and an entity is used once; × removes the last day"),
                     ("Bar orientation", "horizontal or vertical"),
                     ("Bar max (kWh)", "the value of a full bar"),
+                    ("Baseline consumption (kWh/day)", "a value you set, for example the home's daily use without car charging; empty or 0 is off"),
                     ("Line up days with the weather tile", "vertical bars only: the columns use the weather forecast's day grid, so a solar tile with the same left edge, width and day count puts each day under its weather day")],
         "panel": ["Today's row carries two readings: its bar and value are the day's total (**Today forecast**); the part still "
                   "to come (**Remaining today**) is the bright start of the bar over the dimmed total, so the dimmed end reads as "
                   "already produced. This needs both sensors; in the example 25 of 55 kWh are still to come.",
+                  "With a baseline consumption, a dashed line across the bars marks that value and the numbers of the days above "
+                  "it are green: days on which surplus may be left, for example to charge a car. The header shows "
+                  "**Baseline N kWh** where it fits beside the name. The panel does not measure or calculate this value. "
+                  "With a fixed **Bar max** below the baseline there is no line.",
                   "Tap today's bar to see a compact **Solar forecast today** popup with **Total** and **Remaining**. Future days do not open a popup. It closes with **×** or after a minute."],
     },
     "sonos_favorites": {
@@ -366,7 +371,10 @@ WIDGETS = {
         "summary": "Shows a `vacuum.*` entity's status, its **cleaning actions** and an optional map in the tile.",
         "entities": [("Vacuum", "`vacuum.*`", True), ("Map image", "`image.*`", False), ("Cleaning mode", "`select.*`", False),
                      ("Battery sensor", "`sensor.*`", False)],
-        "requirements": None,
+        "requirements": "In the web editor, choose the vacuum first. The editor fills empty map, cleaning mode and battery fields "
+                        "when Home Assistant identifies one matching entity for each field. If several match, open that field's "
+                        "entity picker and look under **Suggested for this vacuum**. You can also search for an entity or enter its "
+                        "ID, including when Home Assistant has no match.",
         "options": [("Default cleaning program", "set on the mode entity before Start (not when resuming); empty keeps the last program"),
                     ("History on long press", "a long press opens the last 24 hours of activity")],
         "panel": ["Start/pause, stop and dock follow the vacuum's capabilities; a suction picker appears when it reports fan speeds.",

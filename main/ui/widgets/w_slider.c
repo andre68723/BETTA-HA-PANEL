@@ -43,12 +43,21 @@ typedef struct {
     bool dragging;
     bool suppress_event;
     bool is_cover;            /* cover.* entity: the state is Open / Closed / Opening / Closing */
+    bool value_on_card;       /* the value sits above or beside the bar, on the card, not on the fill */
     char cover_state[16];
     int last_sent_value;
 } w_slider_ctx_t;
 
 static const uint32_t W_SLIDER_FILL_OFF_HEX = 0x8C98A4;
 static const uint32_t W_SLIDER_TRACK_HEX = 0x3A3E43;
+
+/* On the bar the value needs a fixed light colour (it crosses fill and track); beside or above the bar it sits on the card. */
+static void slider_apply_value_color(w_slider_ctx_t *ctx)
+{
+    const lv_color_t color = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
+        : (ctx->value_on_card ? lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY) : ui_style_value_on_fill(lv_color_white()));
+    lv_obj_set_style_text_color(ctx->value_label, color, LV_PART_MAIN);
+}
 
 static int clamp_percent(int value)
 {
@@ -511,6 +520,8 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
         lv_obj_align_to(ctx->value_label, ctx->slider, LV_ALIGN_CENTER, 0, 0);
     }
     lv_obj_move_foreground(ctx->value_label);
+    ctx->value_on_card = value_above || value_col_w > 0;
+    slider_apply_value_color(ctx);
 
     slider_apply_native_orientation(ctx);
 }
@@ -537,8 +548,6 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
      * the text invisible wherever it overlapped the filled portion. A fixed light color reads
      * against both the filled (accent) and unfilled (dark track / W_SLIDER_FILL_OFF_HEX) halves
      * instead. */
-    const lv_color_t value_color = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
-        : ui_style_value_on_fill(lv_color_white());
     const lv_color_t state_color = ctx->unavailable
                                        ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
                                        : (ctx->is_on ? lv_color_hex(APP_UI_COLOR_STATE_ON) : lv_color_hex(APP_UI_COLOR_STATE_OFF));
@@ -554,7 +563,7 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
     }
     lv_obj_set_style_text_color(ctx->title_label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_style_text_color(ctx->state_label, state_color, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ctx->value_label, value_color, LV_PART_MAIN);
+    slider_apply_value_color(ctx);
 
     /* Glow gets a raised track, glass a translucent bordered one, and matte a dark flat one
      * (ui_style_inset_track()); flat keeps this widget's own fixed track color, so it

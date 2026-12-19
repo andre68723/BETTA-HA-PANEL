@@ -263,7 +263,8 @@ static bool weather_render_columns(lv_obj_t *card, w_weather_tile_ctx_t *ctx, co
         lv_obj_set_style_text_font(col->rain, rain_font, LV_PART_MAIN);
         lv_label_set_text(col->day, shown_day);
         lv_obj_set_width(col->day, col_w);
-        lv_obj_set_pos(col->day, 0, y);
+        /* A name fitted with a smaller font ("Today") keeps the baseline of the other cards. */
+        lv_obj_set_pos(col->day, 0, y + (day_font->line_height - day_font->base_line) - (fit_day->line_height - fit_day->base_line));
         y += day_h + 2;
 
         const weather_icon_id_t id = weather_icon_from_condition(row->condition_key, (i == 0) ? night : false);

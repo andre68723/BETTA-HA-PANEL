@@ -49,12 +49,15 @@ typedef struct {
     char units[SOLAR_FORECAST_ROWS][APP_MAX_UNIT_LEN];
     float values[SOLAR_FORECAST_ROWS];
     float bar_max_kwh;
+    float baseline_kwh; /* user-set daily household consumption, 0 = off */
     bool valid[SOLAR_FORECAST_ROWS];
     bool vertical_bars;
     bool aligned;
     int forecast_days;
     int rendered_day;
     lv_obj_t *summary;
+    lv_obj_t *base_lines[2]; /* dashed baseline: a card-coloured casing under the line itself */
+    lv_point_precise_t base_points[2];
     lv_obj_t *today_hit;
     lv_obj_t *popup;
     lv_obj_t *popup_readings[2];
@@ -295,6 +298,86 @@ static int solar_calendar_day(void)
         ? local.tm_year * 366 + local.tm_yday + 1 : 0;
 }
 
+/* kWh per unit of a forecast sensor; anything else is taken as kWh. */
+static float solar_kwh_per_unit(const char *unit)
+{
+    if (strcmp(unit, "Wh") == 0) return 0.001f;
+    if (strcmp(unit, "MWh") == 0) return 1000.0f;
+    return 1.0f;
+}
+
+/* The baseline in the unit of the bars: that of the first day with a value. */
+static float solar_baseline_in_bar_units(const w_solar_forecast_ctx_t *ctx)
+{
+    for (int i = 1; i < SOLAR_FORECAST_ROWS; i++)
+        if (ctx->valid[i]) return ctx->baseline_kwh / solar_kwh_per_unit(ctx->units[i]);
+    return ctx->baseline_kwh / solar_kwh_per_unit(ctx->units[1]);
+}
+
+/* A day whose forecast exceeds the baseline gets its number in green, every other keeps the normal text colour. */
+static void solar_color_value(const w_solar_forecast_ctx_t *ctx, int index)
+{
+    const solar_forecast_row_t *row = &ctx->rows[index];
+    const bool above = ctx->baseline_kwh > 0.0f && ctx->valid[index] &&
+                       ctx->values[index] * solar_kwh_per_unit(ctx->units[index]) > ctx->baseline_kwh;
+    lv_color_t color = lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY);
+    if (above) color = ui_style_text_on_surface(ui_style_has_depth() ? row->plate : ctx->card, lv_color_hex(SOLAR_BAR_GREEN));
+    lv_obj_set_style_text_color(row->value_label, color, LV_PART_MAIN);
+}
+
+static void solar_hide_baseline(w_solar_forecast_ctx_t *ctx)
+{
+    for (int i = 0; i < 2; i++) lv_obj_set_hidden(ctx->base_lines[i], true);
+}
+
+/* A horizontal or vertical dashed line from (x, y), `length` px long (LVGL dashes only axis-parallel lines). */
+static void solar_place_baseline(w_solar_forecast_ctx_t *ctx, lv_coord_t x, lv_coord_t y, lv_coord_t length, bool vertical)
+{
+    ctx->base_points[0].x = 0;
+    ctx->base_points[0].y = 0;
+    ctx->base_points[1].x = vertical ? 0 : length;
+    ctx->base_points[1].y = vertical ? length : 0;
+    for (int i = 0; i < 2; i++) {
+        lv_line_set_points(ctx->base_lines[i], ctx->base_points, 2);
+        lv_obj_set_pos(ctx->base_lines[i], x, y);
+        lv_obj_set_hidden(ctx->base_lines[i], false);
+    }
+}
+
+/* "Basis N kWh" at the right of the header. False when it has no room beside the whole name; the line stays either way. */
+static bool solar_baseline_header(w_solar_forecast_ctx_t *ctx, lv_coord_t content_w)
+{
+    if (ctx->baseline_kwh <= 0.0f) return false;
+    const bool named = ui_widget_name_enabled(ctx->title_label);
+#if !UI_TEXT_ADAPTIVE
+    if (!named) return false; /* without its name the tile has no header row: the columns start at the top */
+#endif
+    char text[64];
+    const float rounded = roundf(ctx->baseline_kwh * 10.0f) / 10.0f;
+    snprintf(text, sizeof(text), "%s %.*f kWh", ui_i18n_get("solar.baseline", "Baseline"),
+             rounded == roundf(rounded) ? 0 : 1, (double)rounded);
+    for (char *p = text; *p != '\0'; p++)
+        if (*p == '.') *p = ',';
+
+    const lv_font_t *font = ui_font_role(UI_TEXT_LABEL);
+    lv_point_t size, title = {0, 0};
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (named) {
+        lv_text_get_size(&title, lv_label_get_text(ctx->title_label),
+                         lv_obj_get_style_text_font(ctx->title_label, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    }
+    const lv_coord_t width = size.x + 2;
+    if (width + (named ? title.x + 10 : 0) > content_w) return false;
+    lv_label_set_text(ctx->summary, text);
+    lv_obj_set_style_text_font(ctx->summary, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->summary, lv_color_hex(APP_UI_COLOR_TEXT_SOFT), LV_PART_MAIN);
+    lv_obj_set_width(ctx->summary, width);
+    lv_obj_set_hidden(ctx->summary, false);
+    lv_obj_set_width(ctx->title_label, content_w - width - 8);
+    lv_obj_align(ctx->summary, LV_ALIGN_TOP_RIGHT, -14, 10);
+    return true;
+}
+
 static void solar_render(w_solar_forecast_ctx_t *ctx)
 {
     if (ctx == NULL || ctx->card == NULL) {
@@ -312,11 +395,16 @@ static void solar_render(w_solar_forecast_ctx_t *ctx)
             max_value = ctx->values[i];
         }
     }
+    const float baseline = ctx->baseline_kwh > 0.0f ? solar_baseline_in_bar_units(ctx) : 0.0f;
     if (ctx->bar_max_kwh > 0.0f) {
         max_value = ctx->bar_max_kwh;
-    } else if (max_value <= 0.0f) {
-        max_value = 1.0f;
+    } else {
+        if (baseline > max_value) max_value = baseline;
+        if (max_value <= 0.0f) max_value = 1.0f;
     }
+    /* A fixed scale that ends below the baseline has no place for the line. */
+    const bool show_line = baseline > 0.0f && baseline <= max_value;
+    solar_hide_baseline(ctx);
 
     bool common_unit = true;
     for (int i = 1; i < SOLAR_FORECAST_ROWS; i++)
@@ -371,6 +459,8 @@ static void solar_render(w_solar_forecast_ctx_t *ctx)
     lv_obj_set_hidden(ctx->summary, true);
 #endif
     lv_obj_align(ctx->title_label, LV_ALIGN_TOP_LEFT, 14, 10);
+    lv_obj_set_style_text_color(ctx->summary, theme_default_color_text_primary(), LV_PART_MAIN);
+    solar_baseline_header(ctx, content_w);
 
     if (ctx->vertical_bars) {
 #if UI_TEXT_ADAPTIVE
@@ -448,6 +538,7 @@ static void solar_render(w_solar_forecast_ctx_t *ctx)
             ui_text_compact(row->value_label, fit == ui_font_role(UI_TEXT_META));
 #endif
             lv_obj_set_size(row->value_label, slot_w, value_h);
+            solar_color_value(ctx, i);
 
             lv_coord_t slot_x = 14 + (ctx->aligned ? ui_day_grid_x(content_w, visible_rows, column) : column * slot_w);
             lv_obj_set_size(row->plate, slot_w - 4, chart_h + day_h + value_h + 12);
@@ -460,6 +551,16 @@ static void solar_render(w_solar_forecast_ctx_t *ctx)
             solar_place_rest_bar(ctx, i, true, slot_x + ((slot_w - bar_w) / 2), chart_top, bar_w, chart_h, max_value);
             lv_obj_align(row->day_label, LV_ALIGN_TOP_LEFT, slot_x, chart_top + chart_h + 2);
             lv_obj_align(row->value_label, LV_ALIGN_TOP_LEFT, slot_x, chart_top + chart_h + day_h);
+        }
+        if (show_line) {
+            /* from 6 px left of the first bar to 6 px right of the last one */
+            const int last = visible_rows - 1;
+            const lv_coord_t first_x = 14 + (ctx->aligned ? ui_day_grid_x(content_w, visible_rows, 0) : 0);
+            const lv_coord_t last_x = 14 + (ctx->aligned ? ui_day_grid_x(content_w, visible_rows, last) : last * slot_w);
+            const lv_coord_t x0 = first_x + (slot_w - bar_w) / 2 - 6;
+            const lv_coord_t x1 = last_x + (slot_w - bar_w) / 2 + bar_w + 6;
+            const lv_coord_t y = chart_top + chart_h - (lv_coord_t)lroundf(chart_h * baseline / max_value);
+            solar_place_baseline(ctx, x0, y, x1 - x0, false);
         }
         return;
     }
@@ -534,6 +635,14 @@ static void solar_render(w_solar_forecast_ctx_t *ctx)
         lv_obj_set_style_text_align(row->value_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
         lv_obj_set_size(row->value_label, value_w, row_h);
         lv_obj_align(row->value_label, LV_ALIGN_TOP_RIGHT, -14, row_y + text_dy);
+        solar_color_value(ctx, i);
+    }
+    if (show_line && visible_rows > 0) {
+        /* from 4 px above the first bar to 4 px below the last one */
+        const lv_coord_t x = 14 + label_w + 8 + (lv_coord_t)lroundf(bar_w * baseline / max_value);
+        const lv_coord_t y0 = row_y_first + row_h / 2 - bar_h / 2 - 4;
+        const lv_coord_t length = (visible_rows - 1) * (row_h + row_gap) + bar_h + 8;
+        solar_place_baseline(ctx, x, y0, length, true);
     }
 }
 
@@ -627,6 +736,7 @@ esp_err_t w_solar_forecast_create(const ui_widget_def_t *def, lv_obj_t *parent, 
         snprintf(ctx->units[i], sizeof(ctx->units[i]), "%s", "kWh");
     }
     ctx->bar_max_kwh = def->solar_forecast_bar_max_kwh > 0.0f ? def->solar_forecast_bar_max_kwh : 0.0f;
+    ctx->baseline_kwh = def->solar_forecast_baseline_kwh > 0.0f ? def->solar_forecast_baseline_kwh : 0.0f;
     ctx->vertical_bars = strcmp(def->solar_forecast_bar_orientation, "vertical") == 0;
 
     lv_obj_t *card = lv_obj_create(parent);
@@ -699,6 +809,19 @@ esp_err_t w_solar_forecast_create(const ui_widget_def_t *def, lv_obj_t *parent, 
         lv_obj_set_style_text_color(row->value_label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
         lv_obj_set_style_text_align(row->value_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
         lv_label_set_long_mode(row->value_label, LV_LABEL_LONG_DOT);
+    }
+
+    for (int i = 0; i < 2; i++) { /* above the bars, below the tap area */
+        lv_obj_t *line = lv_line_create(card);
+        ctx->base_lines[i] = line;
+        lv_obj_remove_style_all(line);
+        lv_obj_set_clickable(line, false);
+        lv_obj_set_style_line_width(line, i == 0 ? 4 : 2, LV_PART_MAIN);
+        lv_obj_set_style_line_color(line, lv_color_hex(i == 0 ? APP_UI_COLOR_CARD_BG_OFF : APP_UI_COLOR_TEXT_PRIMARY),
+                                    LV_PART_MAIN);
+        lv_obj_set_style_line_dash_width(line, 6, LV_PART_MAIN);
+        lv_obj_set_style_line_dash_gap(line, 4, LV_PART_MAIN);
+        lv_obj_set_hidden(line, true);
     }
 
     ctx->today_hit = lv_obj_create(card);

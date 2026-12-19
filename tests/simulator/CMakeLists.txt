@@ -29,7 +29,7 @@ if(NOT EXISTS "${SIM_LVGL_DIR}/CMakeLists.txt")
     include(FetchContent)
     FetchContent_Declare(sim_lvgl
         GIT_REPOSITORY https://github.com/lvgl/lvgl.git
-        GIT_TAG v9.6.0
+        GIT_TAG v9.6.1
         GIT_SHALLOW TRUE)
     FetchContent_GetProperties(sim_lvgl)
     if(NOT sim_lvgl_POPULATED)
@@ -148,6 +148,7 @@ add_executable(betta-widget-sim
     "${REPO_ROOT}/main/ha/ha_alarm_state.c"
     "${REPO_ROOT}/main/ui/widgets/w_binary.c"
     "${REPO_ROOT}/main/ui/ui_popup.c"
+    "${REPO_ROOT}/main/ui/ui_sonos_alarm.c"
     "${REPO_ROOT}/main/ui/ui_camera_view.c"
     "${REPO_ROOT}/main/ui/ui_widget_factory.c"
     "${REPO_ROOT}/main/ui/ui_pages.c"
@@ -158,12 +159,15 @@ add_executable(betta-widget-sim
     "${REPO_ROOT}/main/ui/ui_energy_page.c"
     "${REPO_ROOT}/main/ui/ui_notification_popup.c"
     "${REPO_ROOT}/main/ui/ui_boot_splash.c"
+    "${REPO_ROOT}/main/ui/ui_wifi_setup_screen.c"
+    "${REPO_ROOT}/main/net/wifi_qr.c"
     "${REPO_ROOT}/main/ui/assets/SMART86OS_Betta.c"
     "${REPO_ROOT}/main/drivers/chime.c"
     "${REPO_ROOT}/main/util/chime_synth.c"
     "${REPO_ROOT}/main/util/entity_id.c"
     "${REPO_ROOT}/main/util/distance_units.c"
     "${REPO_ROOT}/main/util/iso_time.c"
+    "${REPO_ROOT}/main/util/json_util.c"
     "${REPO_ROOT}/main/util/room_extra.c"
     "${REPO_ROOT}/main/util/chart_scale.c"
     "${REPO_ROOT}/main/ui/widgets/w_room.c"
@@ -206,6 +210,7 @@ add_executable(betta-widget-sim
     "${REPO_ROOT}/main/ui/theme/ui_style.c"
     "${REPO_ROOT}/main/ui/theme/ui_style_registry.c"
     "${REPO_ROOT}/main/ui/theme/matte_title.c"
+    "${REPO_ROOT}/main/ui/theme/color_contrast.c"
     "${REPO_ROOT}/main/ha/ha_display_precision.c"
     "${REPO_ROOT}/main/ha/ha_light_capabilities.c"
     "${REPO_ROOT}/main/ui/ui_i18n.c"

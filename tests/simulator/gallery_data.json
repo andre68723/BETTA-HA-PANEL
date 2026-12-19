@@ -1014,7 +1014,7 @@
       "entity_id": "media_player.demo_music",
       "state": "playing",
       "attributes": {
-        "supported_features": 294912,
+        "supported_features": 311345,
         "entity_picture": "file:cover_art.png",
         "shuffle": true,
         "repeat": "all",

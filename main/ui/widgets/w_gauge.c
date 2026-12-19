@@ -128,6 +128,8 @@ static bool gauge_parse_hex_color(const char *text, lv_color_t *out)
  * them (GAUGE_SEGMENT_COUNT_* in layout/widget_types.h). A column too short for all of them at
  * GAUGE_SEGMENT_MIN_H shows fewer, so a block never shrinks to a line. */
 #define GAUGE_SEGMENT_MIN_H 4
+/* Horizontal style: the extras row appears only where the bar above it keeps this height. */
+#define GAUGE_ROW_BAR_MIN_H 24
 
 typedef struct {
     char name[APP_MAX_NAME_LEN]; /* the configured title: the label may already end in dots */
@@ -353,7 +355,7 @@ static void gauge_style_arc(lv_obj_t *arc)
     lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
     lv_obj_set_clickable(arc, false);
     ui_style_gauge_arc(arc, 18, 14,
-        lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 30),
+        lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 70),
         lv_color_hex(APP_UI_COLOR_CARD_BORDER), lv_color_hex(GAUGE_BAR_GOLD));
 }
 
@@ -393,7 +395,7 @@ static void gauge_update_segments(w_gauge_ctx_t *ctx, int32_t value)
 
     /* an unlit block is the style's resting control colour: Matte's card is lighter than CARD_BG_OFF, so the old mix vanished on it */
     const lv_color_t track = ui_style_control_bg(
-        lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 22));
+        lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 70));
     for (int i = 0; i < count; i++) {
         if (ctx->segment[i] == NULL) {
             continue;
@@ -518,8 +520,18 @@ static void gauge_apply_layout_radial(w_gauge_ctx_t *ctx, lv_coord_t content_w, 
     }
     /* The open segment is about 1.3 r wide at 0.74 r below the centre; below the info lines. */
     const lv_coord_t r = arc_size / 2;
-    lv_obj_set_style_text_font(ctx->title_label, ui_font_role(UI_TEXT_LABEL), LV_PART_MAIN);
-    title_h = lv_font_get_line_height(lv_obj_get_style_text_font(ctx->title_label, LV_PART_MAIN));
+    /* A smaller size before dots (like the bar column), so "Charging power" stays readable; the label is a little
+     * taller than the line so a descender is never clipped. */
+    /* the chord between the ring's end caps (stroke 18) at the caption line, so the name never touches them */
+    lv_coord_t title_w = r * 1414 / 1000 - 26;
+    if (title_w > r * 13 / 10) title_w = r * 13 / 10;
+    if (title_w < 40) title_w = 40;
+    lv_obj_set_style_text_font(ctx->title_label,
+                               ui_text_fit(ctx->name, ui_font_role(UI_TEXT_LABEL), title_w,
+                                           lv_font_get_line_height(ui_font_role(UI_TEXT_LABEL))),
+                               LV_PART_MAIN);
+    title_h = lv_font_get_line_height(lv_obj_get_style_text_font(ctx->title_label, LV_PART_MAIN)) + 4;
+    lv_obj_set_height(ctx->title_label, title_h);
     lv_coord_t title_y = center_y + r * 37 / 50 - title_h / 2;
     const lv_coord_t info_bottom = value_y + value_h + info_count * info_step;
     if ((info_1 || info_2) && title_y < info_bottom) {
@@ -530,7 +542,7 @@ static void gauge_apply_layout_radial(w_gauge_ctx_t *ctx, lv_coord_t content_w, 
     }
     /* a ring filled by the reading and its extras (larger text) leaves the name out rather than over the extras */
     ui_widget_name_set_hidden(ctx->title_label, (info_1 || info_2) && title_y < info_bottom);
-    lv_obj_set_width(ctx->title_label, r * 13 / 10);
+    lv_obj_set_width(ctx->title_label, title_w);
     lv_obj_align(ctx->title_label, LV_ALIGN_TOP_MID, 0, title_y);
 }
 
@@ -549,7 +561,14 @@ static void gauge_apply_layout_horizontal(w_gauge_ctx_t *ctx, lv_coord_t content
 #else
     const lv_coord_t gap = 8;
 #endif
+    /* The bar's top and thickness follow the tile height alone, so tiles of one height match: the row is measured with
+     * the font that height allows, not with the one a long reading may have shrunk to. */
+#if UI_TEXT_ADAPTIVE
+    const lv_coord_t row_h = lv_font_get_line_height(
+        ui_text_fit("0", ui_font_role(UI_TEXT_KEY), content_w, content_h < 80 ? content_h - 14 : content_h / 2));
+#else
     const lv_coord_t row_h = lv_font_get_line_height(lv_obj_get_style_text_font(ctx->value_label, LV_PART_MAIN));
+#endif
     /* One row: the value gets the width it needs, the title the rest, and gives way entirely on a
      * tile too narrow for both. */
     lv_point_t value_size;
@@ -568,7 +587,8 @@ static void gauge_apply_layout_horizontal(w_gauge_ctx_t *ctx, lv_coord_t content
     lv_obj_align(ctx->title_label, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_align(ctx->value_label, LV_ALIGN_TOP_RIGHT, 0, 0);
 
-    const lv_coord_t area_top = row_h + gap;
+    const lv_coord_t bar_gap = 2; /* above the bar and above the extras row */
+    const lv_coord_t area_top = row_h + bar_gap;
     lv_coord_t area_h = content_h - area_top;
     if (area_h < 6) area_h = 6;
     /* Extra readouts in one row under the bar (info 1 left, info 2 right) when the tile has room. */
@@ -594,7 +614,13 @@ static void gauge_apply_layout_horizontal(w_gauge_ctx_t *ctx, lv_coord_t content
         lv_obj_set_width(ctx->title_label, content_w - right - gap);
     }
 #endif
-    const bool info_row = (info_1 || info_2) && area_h >= 14 + 6 + info_h;
+    /* The extras row is reserved whether or not the tile has extras, so tiles of one height get the same bar. */
+#if UI_TEXT_ADAPTIVE
+    const bool info_room = content_h >= 80 && area_h >= GAUGE_ROW_BAR_MIN_H + bar_gap + info_h;
+#else
+    const bool info_room = area_h >= GAUGE_ROW_BAR_MIN_H + bar_gap + info_h;
+#endif
+    const bool info_row = (info_1 || info_2) && info_room;
     for (int i = 0; i < 2; i++) {
         const bool shown = info_row && (i == 0 ? info_1 : info_2);
 #if UI_TEXT_ADAPTIVE
@@ -611,17 +637,9 @@ static void gauge_apply_layout_horizontal(w_gauge_ctx_t *ctx, lv_coord_t content
                                     : (i == 1 && info_1 ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_CENTER), LV_PART_MAIN);
         lv_obj_align(ctx->info_label[i], i == 1 && info_1 ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
     }
-    if (info_row) {
-        area_h -= info_h + 6;
-    }
-    lv_coord_t bar_h = area_h / 2;
-    if (bar_h < 14) {
-        bar_h = area_h < 14 ? area_h : 14;
-    }
-    if (bar_h > 40) {
-        bar_h = 40;
-    }
-    const lv_coord_t bar_y = area_top + (area_h - bar_h) / 2;
+    /* The bar takes all the room between the title row and the extras row: thick bars are the easiest to read. */
+    const lv_coord_t bar_h = info_room ? area_h - info_h - bar_gap : area_h;
+    const lv_coord_t bar_y = area_top;
 
     if (ctx->segmented) {
         const lv_coord_t seg_gap = ctx->segment_count > GAUGE_SEGMENT_COUNT_DEFAULT ? 2 : 3;

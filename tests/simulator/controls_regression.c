@@ -8,10 +8,14 @@
 #include "cJSON.h"
 #include "host_adapters.h"
 #include "ui/ui_widget_factory.h"
+#include "ui/ui_i18n.h"
 #include "ui/theme/ui_style.h"
+#include "ui/theme/color_contrast.h"
 #include "ui/fonts/app_symbols.h"
 #include "ui/ui_option_picker.h"
 #include "ui/ui_pin_pad.h"
+#include "ui/ui_sonos_alarm.h"
+#include "ui/ui_pages.h"
 #include "popup_contract_regression.h"
 
 esp_err_t w_light_tile_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
@@ -112,7 +116,16 @@ static void semantic_controls_test(void)
             ui_style_action_button(btn, text, UI_CONTROL_PRIMARY, false);
             CHECK(same_color(idle, lv_obj_get_style_bg_color(btn, LV_PART_MAIN)));
             CHECK(lv_obj_has_state(btn, LV_STATE_DISABLED));
+            /* A disabled action stays legible in every theme and style: the LVGL theme's grey recolour is off and the
+             * label keeps 3:1 on the button (an enabled one 4.5:1). */
+            CHECK(lv_obj_get_style_recolor_opa(btn, LV_PART_MAIN) == LV_OPA_TRANSP);
+            CHECK(ui_color_contrast_x100(lv_color_to_u32(lv_obj_get_style_text_color(text, LV_PART_MAIN)) & 0xFFFFFF,
+                                         lv_color_to_u32(lv_obj_get_style_bg_color(btn, LV_PART_MAIN)) & 0xFFFFFF) >=
+                  UI_CONTRAST_DISABLED_X100);
             ui_style_action_button(btn, text, UI_CONTROL_ACTION, true);
+            CHECK(ui_color_contrast_x100(lv_color_to_u32(lv_obj_get_style_text_color(text, LV_PART_MAIN)) & 0xFFFFFF,
+                                         lv_color_to_u32(lv_obj_get_style_bg_color(btn, LV_PART_MAIN)) & 0xFFFFFF) >=
+                  UI_CONTRAST_TEXT_X100);
             CHECK(!lv_obj_has_state(btn, LV_STATE_DISABLED));
             lv_obj_delete(btn);
         }
@@ -139,19 +152,59 @@ static void process_primary_test(void)
     CHECK(next != NULL);
     const lv_color_t secondary = lv_obj_get_style_bg_color(lv_obj_get_parent(next), LV_PART_MAIN);
     CHECK(!same_color(running, secondary));
-    const char *states[] = {"paused", "idle", "off", "unavailable", "paused", "playing"};
-    for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
-        snprintf(state.state, sizeof(state.state), "%s", states[i]);
+    const struct {
+        const char *state;
+        const char *attrs;
+        bool primary;
+        bool previous;
+        bool next;
+    } cases[] = {
+        {"paused", "{\"supported_features\":16400}", true, true, false},
+        {"idle", "{\"supported_features\":16416}", true, false, false},
+        {"off", "{\"supported_features\":16416}", false, false, false},
+        {"unavailable", "{\"supported_features\":16416}", false, false, false},
+        {"playing", "{\"supported_features\":33}", true, false, true},
+        {"playing", "{\"supported_features\":16384}", false, false, false},
+        {"playing", "{\"supported_features\":0}", false, false, false},
+        {"playing", "{}", true, true, true},
+    };
+    lv_obj_t *previous = label(widget.obj, APP_SYMBOL_PREV);
+    CHECK(previous != NULL);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        snprintf(state.state, sizeof(state.state), "%s", cases[i].state);
+        snprintf(state.attributes_json, sizeof(state.attributes_json), "%s", cases[i].attrs);
         ui_widget_factory_apply_state(&widget, &state);
-        lv_obj_t *symbol = label(widget.obj, strcmp(states[i], "playing") == 0 ? APP_SYMBOL_PAUSE : APP_SYMBOL_PLAY);
+        lv_obj_t *symbol = label(widget.obj, strcmp(cases[i].state, "playing") == 0 ? APP_SYMBOL_PAUSE : APP_SYMBOL_PLAY);
         CHECK(symbol != NULL);
-        const bool available = strcmp(states[i], "unavailable") != 0;
-        CHECK(same_color(running, lv_obj_get_style_bg_color(lv_obj_get_parent(symbol), LV_PART_MAIN)) == available);
-        CHECK((lv_obj_get_style_opa(lv_obj_get_parent(symbol), LV_PART_MAIN) == LV_OPA_COVER) == available);
-        next = label(widget.obj, APP_SYMBOL_NEXT);
-        CHECK(next != NULL);
-        CHECK(same_color(secondary, lv_obj_get_style_bg_color(lv_obj_get_parent(next), LV_PART_MAIN)));
+        lv_obj_t *primary = lv_obj_get_parent(symbol);
+        CHECK(same_color(running, lv_obj_get_style_bg_color(primary, LV_PART_MAIN)) == cases[i].primary);
+        CHECK(lv_obj_has_state(primary, LV_STATE_DISABLED) == !cases[i].primary);
+        CHECK(lv_obj_has_state(lv_obj_get_parent(previous), LV_STATE_DISABLED) == !cases[i].previous);
+        CHECK(lv_obj_has_state(lv_obj_get_parent(next), LV_STATE_DISABLED) == !cases[i].next);
     }
+
+    /* A click routes one-sided features through their explicit HA actions. */
+    snprintf(state.state, sizeof(state.state), "paused");
+    snprintf(state.attributes_json, sizeof(state.attributes_json), "{\"supported_features\":16384}");
+    ui_widget_factory_apply_state(&widget, &state);
+    sim_host_service_reset(ESP_OK);
+    click(widget.obj, APP_SYMBOL_NEXT);
+    CHECK(sim_host_service_calls()->count == 0);
+    click(widget.obj, APP_SYMBOL_PLAY);
+    CHECK(sim_host_service_calls()->count == 1);
+    CHECK(strcmp(sim_host_service_calls()->service, "media_play") == 0);
+    click(widget.obj, APP_SYMBOL_PAUSE);
+    CHECK(sim_host_service_calls()->count == 1);
+
+    snprintf(state.state, sizeof(state.state), "playing");
+    snprintf(state.attributes_json, sizeof(state.attributes_json), "{\"supported_features\":1}");
+    ui_widget_factory_apply_state(&widget, &state);
+    sim_host_service_reset(ESP_OK);
+    click(widget.obj, APP_SYMBOL_PAUSE);
+    CHECK(sim_host_service_calls()->count == 1);
+    CHECK(strcmp(sim_host_service_calls()->service, "media_pause") == 0);
+    click(widget.obj, APP_SYMBOL_PLAY);
+    CHECK(sim_host_service_calls()->count == 1);
     lv_obj_delete(widget.obj);
 }
 
@@ -416,6 +469,14 @@ static void cached_favorites_test(void)
     ui_widget_factory_set_visible(&widget, true);
     lv_obj_set_hidden(widget.obj, false);
     CHECK(label(widget.obj, "New station") != NULL && label(widget.obj, "Old station") == NULL);
+    char saved_language[16];
+    snprintf(saved_language, sizeof(saved_language), "%s", ui_i18n_get_language());
+    CHECK(ui_i18n_init("de") == ESP_OK);
+    audit_state(&widget, def.entity_id, "playing", "{}");
+    CHECK(label(widget.obj, "spielt") != NULL);
+    audit_state(&widget, def.entity_id, "buffering", "{}");
+    CHECK(label(widget.obj, "Puffert") != NULL);
+    CHECK(ui_i18n_init(saved_language) == ESP_OK);
     lv_obj_delete(widget.obj);
 }
 
@@ -489,6 +550,188 @@ static void slider_unavailable_test(void)
     CHECK(sim_host_slider_sets() == before + 2 && sim_host_slider_last() == 55);
 }
 
+static void sonos_alarm_test(void)
+{
+    char language[16];
+    snprintf(language, sizeof(language), "%s", ui_i18n_get_language());
+    CHECK(ui_i18n_init("en") == ESP_OK);
+    runtime_settings_t settings = { .topbar_sonos_alarm_visible = true, .topbar_sonos_alarm_wake = true,
+        .topbar_sonos_alarm_entity = "switch.test_alarm", .topbar_sonos_alarm_player = "media_player.test_speaker" };
+    /* The real page creates the chip hidden. A live settings save must lay it
+     * out again, even if neither Wi-Fi width nor MQTT visibility changed. */
+    ui_pages_reset();
+    CHECK(ui_pages_add("sonos", "Sonos") != NULL);
+    CHECK(ui_pages_show_index(0));
+    lv_obj_t *screen = lv_screen_active();
+    lv_obj_t *icon = label(screen, APP_SYMBOL_ALARM);
+    CHECK(icon != NULL);
+    lv_obj_t *chip = lv_obj_get_parent(icon);
+    CHECK(lv_obj_is_hidden(chip));
+    ui_pages_set_topbar_sonos_alarm_visible(ui_sonos_alarm_configure(&settings));
+    lv_obj_update_layout(screen);
+    CHECK(!lv_obj_is_hidden(chip));
+    lv_area_t chip_area, screen_area;
+    lv_obj_get_coords(chip, &chip_area);
+    lv_obj_get_coords(screen, &screen_area);
+    CHECK(chip_area.x1 > (screen_area.x1 + screen_area.x2) / 2);
+    CHECK(chip_area.x2 < screen_area.x2);
+
+
+    ha_state_t alarm = {
+        .entity_id = "switch.test_alarm", .state = "on",
+        .attributes_json = "{\"alarm_id\":\"4\",\"time\":\"07:00:00\",\"volume\":0.29,"
+                           "\"recurrence\":\"ON_56\",\"include_linked_zones\":false}",
+    };
+    ha_state_t player = {
+        .entity_id = "media_player.test_speaker", .state = "playing",
+        .attributes_json = "{\"friendly_name\":\"Bedroom\",\"supported_features\":4096,"
+                           "\"group_members\":[\"media_player.test_speaker\"]}",
+    };
+    sim_host_state_add(&alarm);
+    sim_host_state_add(&player);
+    struct tm morning = { .tm_year = 126, .tm_mon = 11, .tm_mday = 5, .tm_hour = 7, .tm_isdst = -1 };
+    const time_t scheduled = mktime(&morning);
+    lv_obj_t *layer = lv_layer_top();
+    const uint32_t children = lv_obj_get_child_count(layer);
+    ui_sonos_alarm_tick(scheduled - 36000, true);
+    CHECK(label(chip, "07:00") != NULL);
+    ui_sonos_alarm_click(NULL);
+    CHECK(label(layer, "Next alarm · Tomorrow, 07:00") != NULL);
+    CHECK(label(layer, "Repeat · Friday, Saturday") != NULL);
+    CHECK(label(layer, "Alarm time") != NULL);
+    CHECK(label(layer, "The alarm time applies to all selected days. Change days in Sonos.") != NULL);
+    CHECK(label(layer, "Bedroom") != NULL);
+    lv_obj_t *alarm_card = lv_obj_get_child(lv_obj_get_child(layer, -1), 0);
+    lv_obj_t *checkbox = NULL;
+    lv_obj_t *hour = NULL;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(alarm_card); ++i) {
+        lv_obj_t *child = lv_obj_get_child(alarm_card, i);
+        if (lv_obj_check_type(child, &lv_checkbox_class)) checkbox = child;
+        lv_obj_t *first = lv_obj_get_child(child, 0);
+        if (first && lv_obj_check_type(first, &lv_roller_class)) hour = first;
+    }
+    CHECK(checkbox != NULL && hour != NULL);
+    lv_obj_remove_state(checkbox, LV_STATE_CHECKED);
+    lv_obj_send_event(checkbox, LV_EVENT_VALUE_CHANGED, NULL);
+    CHECK(label(layer, "Next alarm · No upcoming alarm") != NULL);
+    CHECK(label(layer, "Repeat · Friday, Saturday") != NULL);
+    lv_roller_set_selected(hour, 8, LV_ANIM_OFF);
+    lv_obj_send_event(hour, LV_EVENT_VALUE_CHANGED, NULL);
+    sim_host_service_reset(ESP_OK);
+    click(layer, "Save alarm");
+    CHECK(sim_host_service_calls()->count == 1);
+    CHECK(strcmp(sim_host_service_calls()->domain, "sonos") == 0);
+    CHECK(strcmp(sim_host_service_calls()->service, "update_alarm") == 0);
+    cJSON *data = cJSON_Parse(sim_host_service_calls()->data);
+    CHECK(data && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(data, "enabled")));
+    CHECK(cJSON_GetObjectItemCaseSensitive(data, "alarm_id")->valueint == 4);
+    CHECK(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "time")), "08:00:00") == 0);
+    CHECK(cJSON_GetObjectItemCaseSensitive(data, "recurrence") == NULL);
+    cJSON_Delete(data);
+    CHECK(label(layer, "Saved in Sonos") == NULL);
+    CHECK(label(layer, "Waiting for Sonos...") != NULL);
+    snprintf(alarm.state, sizeof(alarm.state), "off");
+    char *hour_text = strstr(alarm.attributes_json, "07:00:00");
+    CHECK(hour_text != NULL);
+    hour_text[1] = '8';
+    sim_host_state_add(&alarm);
+    ui_sonos_alarm_tick(scheduled - 35999, true);
+    CHECK(label(layer, "Saved in Sonos") != NULL);
+    CHECK(label(layer, "Repeat · Friday, Saturday") != NULL);
+    click(layer, "Close");
+
+    hour_text[1] = '7';
+    snprintf(alarm.state, sizeof(alarm.state), "on");
+    sim_host_state_add(&alarm);
+    sim_host_service_reset(ESP_OK);
+    ui_sonos_alarm_tick(scheduled - 1, true);
+    ui_sonos_alarm_tick(scheduled, true);
+    CHECK(lv_obj_get_child_count(layer) == children + 1);
+    CHECK(label(layer, "Scheduled alarm time") != NULL);
+    CHECK(sim_host_service_calls()->count == 0);
+    sim_host_service_reset(ESP_OK);
+    click(layer, "Stop Sonos playback");
+    CHECK(sim_host_service_calls()->count == 1);
+    CHECK(strcmp(sim_host_service_calls()->service, "media_stop") == 0);
+    ui_sonos_alarm_tick(scheduled + 121, true);
+    CHECK(lv_obj_get_child_count(layer) == children);
+
+    ui_sonos_alarm_tick(scheduled - 1, true);
+    ui_sonos_alarm_tick(scheduled, false);
+    ui_sonos_alarm_tick(scheduled + 1, true);
+    CHECK(lv_obj_get_child_count(layer) == children);
+    ui_sonos_alarm_tick(scheduled + 2, false);
+    CHECK(label(chip, "?") != NULL);
+    settings.topbar_sonos_alarm_visible = false;
+    ui_pages_set_topbar_sonos_alarm_visible(ui_sonos_alarm_configure(&settings));
+    CHECK(lv_obj_is_hidden(chip));
+    CHECK(ui_i18n_init(language) == ESP_OK);
+}
+
+/* Horizontal gauges of one height draw the same bar, with or without the extras row. */
+static void gauge_bar_height_test(void)
+{
+    esp_err_t w_gauge_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
+    for (int h = 70; h <= 300; h += 10) {
+        lv_area_t bar[2];
+        for (int extras = 0; extras < 2; extras++) {
+            ui_widget_def_t def = {.w = 300, .h = h};
+            snprintf(def.type, sizeof(def.type), "gauge");
+            snprintf(def.title, sizeof(def.title), "Gauge");
+            snprintf(def.entity_id, sizeof(def.entity_id), "sensor.gauge");
+            snprintf(def.style_variant, sizeof(def.style_variant), "horizontal");
+            if (extras) snprintf(def.secondary_entity_id, sizeof(def.secondary_entity_id), "sensor.gauge_extra");
+            def.gauge_max = 100;
+            ui_widget_instance_t widget = {0};
+            CHECK(w_gauge_create(&def, lv_screen_active(), &widget) == ESP_OK);
+            advance();
+            lv_obj_update_layout(widget.obj);
+            lv_obj_t *found = NULL;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(widget.obj); i++) {
+                lv_obj_t *child = lv_obj_get_child(widget.obj, i);
+                if (lv_obj_check_type(child, &lv_bar_class)) found = child;
+            }
+            CHECK(found != NULL);
+            lv_obj_get_coords(found, &bar[extras]);
+            lv_obj_delete(widget.obj);
+        }
+        CHECK(bar[0].y1 == bar[1].y1);
+        CHECK(bar[0].y2 == bar[1].y2);
+    }
+}
+
+static void tile_edges_test(void)
+{
+    const ui_style_kind_t previous = ui_style_get();
+    const ui_style_kind_t styles[] = {UI_STYLE_GLASS, UI_STYLE_MATTE};
+    ui_widget_def_t def = {.x = 20, .y = 30, .w = 160, .h = 120};
+    snprintf(def.type, sizeof(def.type), "sensor");
+    snprintf(def.entity_id, sizeof(def.entity_id), "sensor.tile_edges");
+    for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
+        ui_style_set(styles[i]);
+        ui_widget_instance_t widget = {0};
+        CHECK(ui_widget_factory_create(&def, lv_screen_active(), &widget) == ESP_OK);
+        ui_widget_factory_mark_unavailable(&widget);
+        lv_obj_update_layout(widget.obj);
+        CHECK(lv_obj_get_x(widget.obj) == def.x);
+        CHECK(lv_obj_get_y(widget.obj) == def.y);
+        CHECK(lv_obj_get_width(widget.obj) == def.w);
+        CHECK(lv_obj_get_height(widget.obj) == def.h);
+        if (styles[i] == UI_STYLE_GLASS) {
+            CHECK(lv_obj_get_style_border_width(widget.obj, LV_PART_MAIN) == 1);
+            CHECK(lv_obj_get_style_border_side(widget.obj, LV_PART_MAIN) == LV_BORDER_SIDE_FULL);
+            CHECK(lv_obj_get_style_border_opa(widget.obj, LV_PART_MAIN) == LV_OPA_40);
+        } else {
+            CHECK(lv_obj_get_style_border_width(widget.obj, LV_PART_MAIN) == 0);
+            CHECK(lv_obj_get_style_outline_width(widget.obj, LV_PART_MAIN) == 1);
+            CHECK(lv_obj_get_style_outline_pad(widget.obj, LV_PART_MAIN) == -1);
+            CHECK(lv_obj_get_style_outline_opa(widget.obj, LV_PART_MAIN) == LV_OPA_30);
+        }
+        lv_obj_delete(widget.obj);
+    }
+    ui_style_set(previous);
+}
+
 int sim_controls_regression(void)
 {
     now = lv_tick_get(); lv_tick_set_cb(tick);
@@ -505,7 +748,10 @@ int sim_controls_regression(void)
     phase = "unavailable actions"; stale_controls_test();
     phase = "light"; light_test(); phase = "vacuum"; vacuum_test();
     phase = "cached favorites"; cached_favorites_test();
+    phase = "Sonos alarm"; sonos_alarm_test();
     phase = "slider unavailable"; slider_unavailable_test();
+    phase = "gauge bar height"; gauge_bar_height_test();
+    phase = "tile edges"; tile_edges_test();
     /* A fixture can contain more entities than widget slots. Keep the firmware model's capacity. */
     ha_state_t capacity_state = {0};
     snprintf(capacity_state.state, sizeof(capacity_state.state), "1");

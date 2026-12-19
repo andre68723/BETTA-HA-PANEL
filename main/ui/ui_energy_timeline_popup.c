@@ -136,7 +136,7 @@ void ui_energy_timeline_popup_open(const ui_energy_timeline_popup_info_t *info, 
     lv_obj_set_style_pad_all(card, 14, LV_PART_MAIN);
     char title_buf[APP_MAX_NAME_LEN * 2];
     popup_label(card, ui_style_title(title_buf, sizeof(title_buf), info->title[0] ? info->title : "Energy"),
-                ui_font_role(UI_TEXT_META), APP_UI_COLOR_TEXT_PRIMARY, 0, 0, cw - 100, LV_TEXT_ALIGN_LEFT);
+                ui_font_role(UI_TEXT_LABEL), APP_UI_COLOR_TEXT_PRIMARY, 0, 0, cw - 100, LV_TEXT_ALIGN_LEFT);
     lv_obj_t *close = ui_popup_close_button(card, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE), popup_close_cb, NULL);
     lv_obj_align(close, LV_ALIGN_TOP_RIGHT, 0, 0);
 

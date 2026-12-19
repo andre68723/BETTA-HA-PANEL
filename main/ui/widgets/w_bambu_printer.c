@@ -135,10 +135,17 @@ static const char *tr(const char *key, const char *fallback)
     return ui_i18n_get(key, fallback);
 }
 
-static void format_temp(const char *value, const char *unit, char *out, size_t out_len)
+/* Offline, unavailable or missing: the last temperatures are stale and would read as current. */
+static bool temps_current(const w_bambu_ctx_t *ctx)
+{
+    return ctx->state != BAMBU_STATE_MISSING && ctx->state != BAMBU_STATE_UNAVAILABLE &&
+           ctx->state != BAMBU_STATE_OFFLINE;
+}
+
+static void format_temp(const w_bambu_ctx_t *ctx, const char *value, const char *unit, char *out, size_t out_len)
 {
     float number = 0.0f;
-    if (!bambu_parse_number(value, &number)) {
+    if (!temps_current(ctx) || !bambu_parse_number(value, &number)) {
         snprintf(out, out_len, "\xE2\x80\x94"); /* an em dash: never a zero for a missing reading */
         return;
     }
@@ -456,9 +463,9 @@ static void detail_fill(w_bambu_ctx_t *ctx)
     lv_label_set_text(ctx->detail_value[ROW_STATUS], status_text(ctx));
     lv_label_set_text(ctx->detail_value[ROW_STAGE], stage[0] != '\0' ? stage : dash);
     lv_obj_set_style_text_color(ctx->detail_value[ROW_STATUS], status_color(ctx), LV_PART_MAIN);
-    format_temp(ctx->nozzle, ctx->nozzle_unit, text, sizeof(text));
+    format_temp(ctx, ctx->nozzle, ctx->nozzle_unit, text, sizeof(text));
     lv_label_set_text(ctx->detail_value[ROW_NOZZLE], text);
-    format_temp(ctx->bed, ctx->bed_unit, text, sizeof(text));
+    format_temp(ctx, ctx->bed, ctx->bed_unit, text, sizeof(text));
     lv_label_set_text(ctx->detail_value[ROW_BED], text);
     if (readings) {
         format_progress(ctx, text, sizeof(text));
@@ -613,8 +620,8 @@ static lv_coord_t text_width(const char *text, const lv_font_t *font)
 static void bambu_render_temperatures(w_bambu_ctx_t *ctx)
 {
     char nozzle[24], bed[24], text[2][48];
-    format_temp(ctx->nozzle, ctx->nozzle_unit, nozzle, sizeof(nozzle));
-    format_temp(ctx->bed, ctx->bed_unit, bed, sizeof(bed));
+    format_temp(ctx, ctx->nozzle, ctx->nozzle_unit, nozzle, sizeof(nozzle));
+    format_temp(ctx, ctx->bed, ctx->bed_unit, bed, sizeof(bed));
     snprintf(text[0], sizeof(text[0]), "%s %s", tr("bambu.nozzle", "Nozzle"), nozzle);
     snprintf(text[1], sizeof(text[1]), "%s %s", tr("bambu.bed", "Bed"), bed);
     lv_obj_t *labels[] = {ctx->nozzle_label, ctx->bed_label};
@@ -622,7 +629,8 @@ static void bambu_render_temperatures(w_bambu_ctx_t *ctx)
         const lv_font_t *font = ui_text_fit(text[i], ui_font_role(UI_TEXT_META),
                                            lv_obj_get_width(labels[i]), lv_obj_get_height(labels[i]));
         lv_obj_set_style_text_font(labels[i], font, LV_PART_MAIN);
-        lv_obj_set_style_text_color(labels[i], lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
+        lv_obj_set_style_text_color(labels[i], lv_color_hex(temps_current(ctx) ? APP_UI_COLOR_TEXT_PRIMARY
+                                                                              : APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
         lv_label_set_text(labels[i], text[i]);
     }
 }
@@ -799,8 +807,9 @@ static void bambu_render(w_bambu_ctx_t *ctx)
     /* Status line; on a card too small for a stage row a notice temporarily takes its place. */
     const char *status = notice && !ctx->stage_row ? ctx->notice : status_text(ctx);
     ui_text_set(ctx->status_label, UI_TEXT_VALUE, true);
-    lv_obj_set_style_text_color(ctx->status_label, notice && !ctx->stage_row ? lv_color_hex(APP_UI_COLOR_ERROR)
-                                                                              : status_color(ctx), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->status_label,
+                                ui_style_text_on_surface(ctx->card, notice && !ctx->stage_row ? lv_color_hex(APP_UI_COLOR_ERROR)
+                                                                                              : status_color(ctx)), LV_PART_MAIN);
     lv_label_set_text(ctx->status_label, status);
     lv_obj_set_style_text_font(ctx->status_label,
                                ui_text_fit(status, ui_font_role(UI_TEXT_VALUE), lv_obj_get_width(ctx->status_label),
@@ -822,7 +831,7 @@ static void bambu_render(w_bambu_ctx_t *ctx)
     }
     if (notice && ctx->stage_row) {
         lv_label_set_text(ctx->stage_label, ctx->notice);
-        lv_obj_set_style_text_color(ctx->stage_label, lv_color_hex(APP_UI_COLOR_ERROR), LV_PART_MAIN);
+        lv_obj_set_style_text_color(ctx->stage_label, ui_style_text_on_surface(ctx->card, lv_color_hex(APP_UI_COLOR_ERROR)), LV_PART_MAIN);
     } else {
         lv_label_set_text(ctx->stage_label, stage);
         lv_obj_set_style_text_color(ctx->stage_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
@@ -837,8 +846,12 @@ static void bambu_render(w_bambu_ctx_t *ctx)
         format_progress(ctx, text, sizeof(text));
         set_label(ctx->progress_label, text, UI_TEXT_KEY, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY));
         if (bambu_state_job_last(ctx->state)) {
-            set_label(ctx->remaining_label, tr("bambu.last_job", "Last job"), UI_TEXT_META,
-                      lv_color_hex(APP_UI_COLOR_TEXT_MUTED));
+            const char *last_job = tr("bambu.last_job", "Last job");
+            set_label(ctx->remaining_label, last_job, UI_TEXT_META, lv_color_hex(APP_UI_COLOR_TEXT_MUTED));
+            /* larger text steps: a smaller size before dots, the caption carries information */
+            lv_obj_set_style_text_font(ctx->remaining_label,
+                                       ui_text_fit(last_job, ui_font_role(UI_TEXT_META), lv_obj_get_width(ctx->remaining_label),
+                                                   lv_obj_get_height(ctx->remaining_label)), LV_PART_MAIN);
         } else {
             format_remaining(ctx, text, sizeof(text));
             set_label(ctx->remaining_label, text, UI_TEXT_VALUE, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY));

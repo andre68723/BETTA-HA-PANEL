@@ -26,6 +26,7 @@
 #include "drivers/display_init.h"
 #include "ha/ha_client.h"
 #include "ha/ha_model.h"
+#include "ui/ui_sonos_alarm.h"
 #include "ha/ha_display_precision.h"
 #include "ha/ha_quote.h"
 #include "layout/layout_store.h"
@@ -322,6 +323,7 @@ static void ui_runtime_load_topbar_settings(void)
         s_topbar_stock_entity_ids[i][0] = '\0';
     }
     ui_pages_set_topbar_left_slots(s_topbar_left_slots[0], s_topbar_left_slots[1], s_topbar_left_slots[2]);
+    ui_pages_set_topbar_sonos_alarm_visible(ui_sonos_alarm_configure(&settings));
 }
 
 static void ui_runtime_apply_topbar_weather_state(const ha_state_t *state)
@@ -576,6 +578,7 @@ static void ui_runtime_refresh_topbar(void)
     bool wifi_setup_ap_active = wifi_mgr_is_setup_ap_active();
     bool ha_connected = ha_client_is_connected();
     bool ha_initial_sync_done = ha_client_is_initial_sync_done();
+    ui_sonos_alarm_tick(now, ha_connected && ha_initial_sync_done);
 
     bool datetime_changed = !s_topbar_cache.valid || info.tm_min != s_topbar_cache.minute ||
                             info.tm_hour != s_topbar_cache.hour || info.tm_mday != s_topbar_cache.day ||
@@ -885,6 +888,7 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
     cJSON *forecast_day_6_entity_id = cJSON_GetObjectItemCaseSensitive(widget_json, "forecast_day_6_entity_id");
     cJSON *forecast_day_7_entity_id = cJSON_GetObjectItemCaseSensitive(widget_json, "forecast_day_7_entity_id");
     cJSON *solar_forecast_bar_max_kwh = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_bar_max_kwh");
+    cJSON *solar_forecast_baseline_kwh = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_baseline_kwh");
     cJSON *solar_forecast_bar_orientation = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_bar_orientation");
     cJSON *sensor_show_age = cJSON_GetObjectItemCaseSensitive(widget_json, "sensor_show_age");
     cJSON *lock_confirm = cJSON_GetObjectItemCaseSensitive(widget_json, "lock_confirm");
@@ -1096,6 +1100,9 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
     }
     if (cJSON_IsNumber(solar_forecast_bar_max_kwh)) {
         out->solar_forecast_bar_max_kwh = (float)solar_forecast_bar_max_kwh->valuedouble;
+    }
+    if (cJSON_IsNumber(solar_forecast_baseline_kwh)) {
+        out->solar_forecast_baseline_kwh = (float)solar_forecast_baseline_kwh->valuedouble;
     }
     out->gauge_min = cJSON_IsNumber(gauge_min) ? (float)gauge_min->valuedouble : 0.0f;
     out->gauge_max = cJSON_IsNumber(gauge_max) ? (float)gauge_max->valuedouble : 100.0f;

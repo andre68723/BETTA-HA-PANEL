@@ -227,6 +227,13 @@ class CheckerFailuresTest(unittest.TestCase):
         self.assertFalse(check_widget_layout.find_problems([card, label]))
         self.assertTrue(any("overlaps" in p for p in check_widget_layout.find_problems([card, label, dict(label, text="C")])))
         self.assertTrue(any("outside" in p for p in check_widget_layout.find_problems([card, dict(label, x2=103)])))
+        # The padding counted once on one side only: content flush right, 36 px free on the left (Matte split light tile)
+        card = dict(card, depth=0, x1=10, x2=369)
+        left = dict(label, depth=1, x1=46, x2=173, y1=20, y2=40)
+        slider = dict(label, kind="slider", depth=1, x1=190, x2=369, y1=60, y2=80)
+        problems = check_widget_layout.find_problems([card, left, slider])
+        self.assertTrue(any("right tile edge" in p for p in problems), problems)
+        self.assertFalse(check_widget_layout.find_problems([card, left, dict(slider, x2=352)]))
         clipped = dict(label, essential=True, text_clipped=True, font_px=20, H_arcmin_30cm=18)
         self.assertTrue(any("clipped" in p for p in check_readability.problems([clipped])))
         layout = {"pages": [{"id": "page", "widgets": [{"id": "one", "type": "sensor", "title": "Temperature"}]}]}

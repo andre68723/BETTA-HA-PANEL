@@ -9,6 +9,8 @@
  * saver owns the display, so the driver must wait for the UI to remove its
  * overlay before turning the backlight up. */
 bool ui_display_protection_note_activity(void);
+/* UI task only. Release the saver without switching to full brightness. */
+bool ui_display_protection_prepare_alarm(void);
 bool ui_display_protection_is_active(void);
 /* Atomic override for callers outside the UI task; -1 means normal policy. */
 int ui_display_brightness_test_percent(void);

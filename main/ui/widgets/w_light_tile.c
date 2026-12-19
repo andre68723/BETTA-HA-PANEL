@@ -428,9 +428,12 @@ static void light_layout_split(lv_obj_t *card, const light_tile_widgets_t *w, co
 {
     const lv_coord_t card_h = lv_obj_get_height(card);
     const lv_coord_t split = (card_w * 43) / 100;
-    const lv_coord_t right_x = split + 8;
-    const lv_coord_t right_w = card_w - right_x - layout->card_pad;
-    const lv_coord_t left_w = split - layout->card_pad - 8;
+    /* lv_obj_set_pos() counts from the content area, inside the card padding: x values are card edge minus the padding */
+    const lv_coord_t pad = layout->card_pad;
+    const lv_coord_t right_x = split + 8 - pad;
+    const lv_coord_t right_w = card_w - (split + 8) - pad;
+    const lv_coord_t left_w = split - pad - 8;
+    const lv_coord_t content_w = card_w - 2 * pad;
     lv_obj_set_width(w->icon, left_w);
     lv_obj_set_width(w->title, left_w);
     lv_obj_set_width(w->state_label, left_w);
@@ -453,9 +456,9 @@ static void light_layout_split(lv_obj_t *card, const light_tile_widgets_t *w, co
     const lv_coord_t group_h = icon_h + 4 + title_h + 2 + state_h;
     const lv_coord_t top = (card_h - 2 * layout->card_pad - group_h) / 2;
     const lv_coord_t middle = top + group_h / 2;
-    lv_obj_set_pos(w->icon, layout->card_pad, top);
-    lv_obj_set_pos(w->title, layout->card_pad, top + icon_h + 4);
-    lv_obj_set_pos(w->state_label, layout->card_pad, top + icon_h + 4 + title_h + 2);
+    lv_obj_set_pos(w->icon, 0, top);
+    lv_obj_set_pos(w->title, 0, top + icon_h + 4);
+    lv_obj_set_pos(w->state_label, 0, top + icon_h + 4 + title_h + 2);
     /* the value stays below the top row (switch, colour button) */
     lv_coord_t top_row_h = w->toggle != NULL ? lv_obj_get_height(w->toggle) : 0;
     if (!lv_obj_is_hidden(w->color_button) && color_button_size > top_row_h) top_row_h = color_button_size;
@@ -464,9 +467,9 @@ static void light_layout_split(lv_obj_t *card, const light_tile_widgets_t *w, co
     lv_obj_set_pos(w->slider, right_x, right_middle - 18);
     lv_obj_set_pos(w->value_label, right_x, right_middle - 18 - 4 - value_h);
     /* the colour button left of the switch, clear of the stacked icon */
-    lv_obj_set_pos(w->color_button, card_w - layout->card_pad - 52 - 12 - color_button_size, 12);
+    lv_obj_set_pos(w->color_button, content_w - 52 - 12 - color_button_size, 12);
     if (w->toggle != NULL) {
-        lv_obj_set_pos(w->toggle, card_w - layout->card_pad - 52, 12);
+        lv_obj_set_pos(w->toggle, content_w - 52, 12);
     }
 }
 

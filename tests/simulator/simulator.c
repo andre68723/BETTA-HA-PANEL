@@ -33,6 +33,7 @@
 #include "ui/ui_history_popup.h"
 #include "ha/parqet_performance.h"
 #include "ui/ui_boot_splash.h"
+#include "ui/ui_wifi_setup_screen.h"
 #include "ui/ui_house_page.h"
 #include "ui/ui_notification_popup.h"
 #include "ui/ui_widget_factory.h"
@@ -282,6 +283,7 @@ static void parse_widget_def(const cJSON *json, ui_widget_def_t *def)
     def->gauge_target_low = json_float(json, "gauge_target_low", 0.0f);
     def->gauge_target_high = json_float(json, "gauge_target_high", 0.0f);
     def->solar_forecast_bar_max_kwh = json_float(json, "solar_forecast_bar_max_kwh", 0.0f);
+    def->solar_forecast_baseline_kwh = json_float(json, "solar_forecast_baseline_kwh", 0.0f);
     def->graph_point_count = json_int(json, "graph_point_count", 0);
     def->graph_time_window_min = json_int(json, "graph_time_window_min", 0);
     def->graph_bar_bucket_min = json_int(json, "graph_bar_bucket_min", 0);
@@ -431,6 +433,7 @@ static void init_instance(const ui_widget_def_t *def, ui_widget_instance_t *out)
         snprintf(out->extra_entity_id[i], sizeof(out->extra_entity_id[i]), "%s", def->extra_entity_id[i]);
     }
     out->solar_forecast_bar_max_kwh = def->solar_forecast_bar_max_kwh;
+    out->solar_forecast_baseline_kwh = def->solar_forecast_baseline_kwh;
     out->graph_point_count = def->graph_point_count;
     out->graph_time_window_min = def->graph_time_window_min;
     out->graph_bar_bucket_min = def->graph_bar_bucket_min;
@@ -1359,36 +1362,13 @@ int main(int argc, char **argv)
     else if (strcmp(popup, "ha") == 0) ui_conn_popup_show_ha();
     else if (strcmp(popup, "mqtt") == 0) ui_conn_popup_show_mqtt();
     sim_popup_contract_check();
-    /* Public demo credentials render the real boot splash, matching app_show_wifi_setup_screen(). */
+    /* Public demo credentials render the real boot splash, same screen as the firmware. */
     const cJSON *setup = cJSON_GetObjectItemCaseSensitive(root, "setup_screen");
     if (cJSON_IsObject(setup)) {
         ui_boot_splash_show();
-        ui_boot_splash_set_title(ui_i18n_get("boot.wifi_setup_title", "Wi-Fi Setup"));
-        ui_boot_splash_set_status_layout(true, 520, 0);
-        ui_boot_splash_clear_status();
-        ui_boot_splash_set_progress(100);
-        char line[64];
-        const char *saved = json_string(setup, "saved_ssid");
-        if (saved[0] != '\0') {
-            snprintf(line, sizeof(line), "%s: %s", ui_i18n_get("boot.wifi_unreachable", "Wi-Fi not reachable"), saved);
-            ui_boot_splash_set_status(line);
-            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_auto_reconnect", "Reconnects automatically when it is back"));
-            snprintf(line, sizeof(line), "%s %s", ui_i18n_get("boot.wifi_or_setup", "Or set up again, AP:"), json_string(setup, "ssid"));
-            ui_boot_splash_set_status(line);
-            snprintf(line, sizeof(line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"), json_string(setup, "password"));
-            ui_boot_splash_set_status(line);
-            snprintf(line, sizeof(line), "http://%s", json_string(setup, "ip"));
-            ui_boot_splash_set_status(line);
-        } else {
-            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_credentials_missing", "Wi-Fi credentials missing"));
-            snprintf(line, sizeof(line), "%s: %s", ui_i18n_get("topbar.ap", "AP"), json_string(setup, "ssid"));
-            ui_boot_splash_set_status(line);
-            snprintf(line, sizeof(line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"), json_string(setup, "password"));
-            ui_boot_splash_set_status(line);
-            ui_boot_splash_set_status(ui_i18n_get("boot.open_editor", "Open BETTA Editor:"));
-            snprintf(line, sizeof(line), "http://%s", json_string(setup, "ip"));
-            ui_boot_splash_set_status(line);
-        }
+        const char *password = json_string(setup, "password");
+        ui_wifi_setup_screen_show(json_string(setup, "saved_ssid"), json_string(setup, "ssid"), password,
+                                  json_string(setup, "ip"), password[0] != '\0');
     }
     cJSON_Delete(root);
 
