@@ -10,12 +10,15 @@
 #include "esp_err.h"
 
 #include "app_config.h"
+#include "net/wifi_ipv4.h"
 
 typedef struct {
     char wifi_ssid[APP_WIFI_SSID_MAX_LEN];
     char wifi_password[APP_WIFI_PASSWORD_MAX_LEN];
     char wifi_country_code[APP_WIFI_COUNTRY_CODE_MAX_LEN];
     char wifi_bssid[APP_WIFI_BSSID_MAX_LEN];
+    wifi_ipv4_t wifi_ipv4;
+    bool wifi_ipv4_pending;
     char ha_ws_url[APP_HA_WS_URL_MAX_LEN];
     char ha_access_token[APP_HA_ACCESS_TOKEN_MAX_LEN];
     bool ha_rest_enabled;
@@ -41,6 +44,10 @@ typedef struct {
     bool topbar_weather_enabled;
     char topbar_weather_entity_id[APP_MAX_ENTITY_ID_LEN];
     char topbar_stock_entity_id[APP_MAX_ENTITY_ID_LEN];
+    bool topbar_sonos_alarm_visible;
+    bool topbar_sonos_alarm_wake;
+    char topbar_sonos_alarm_entity[APP_MAX_ENTITY_ID_LEN];
+    char topbar_sonos_alarm_player[APP_MAX_ENTITY_ID_LEN];
     int hardware_active_brightness_percent;
     int hardware_dim_brightness_percent;
     int hardware_dim_timeout_seconds;
@@ -78,6 +85,9 @@ void runtime_settings_format_hhmm(int minutes, char *out, size_t out_size);
 esp_err_t runtime_settings_init(void);
 esp_err_t runtime_settings_load(runtime_settings_t *out);
 esp_err_t runtime_settings_save(const runtime_settings_t *settings);
+/* Before connecting, store DHCP and hand back a one-boot candidate. If storing DHCP
+ * fails, clear the boot settings anyway and do not try the candidate. */
+bool runtime_settings_take_static_ipv4_trial(runtime_settings_t *settings, wifi_ipv4_t *candidate);
 bool runtime_settings_has_wifi(const runtime_settings_t *settings);
 bool runtime_settings_has_ha(const runtime_settings_t *settings);
 bool runtime_settings_has_mqtt(const runtime_settings_t *settings);

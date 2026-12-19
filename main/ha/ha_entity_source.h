@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "app_config.h"
+#include "ha/ha_registry_discovery.h"
 
 /* Discovery-only metadata: no full state/forecast payloads in the result cache. */
 typedef struct {
@@ -11,6 +13,32 @@ typedef struct {
     bool features_known;
     bool dimming;
 } ha_entity_search_meta_t;
+
+typedef struct {
+    char id[APP_MAX_ENTITY_ID_LEN];
+    char name[APP_MAX_NAME_LEN];
+    char room[APP_MAX_NAME_LEN];
+    char main_device[APP_MAX_NAME_LEN];
+    char area_id[APP_HA_DISCOVERY_ID_MAX_LEN];
+    char icon[APP_MAX_ICON_LEN];
+    char device_class[APP_MAX_NAME_LEN];
+    char unit[APP_MAX_UNIT_LEN], state_class[24];
+    bool has_price_series, has_solar_forecast;
+    ha_entity_search_meta_t search;
+    char floor[APP_MAX_NAME_LEN];
+    char device_id[APP_HA_DISCOVERY_ID_MAX_LEN];
+    bool search_context;
+    bool prefix_device;
+    bool name_from_template;
+    ha_vacuum_source_role_t vacuum_role;
+} ha_discovered_entity_t;
+
+void ha_entity_source_add_items(cJSON *root, cJSON *items, const ha_discovered_entity_t *entities,
+    uint16_t count, bool include_device_id);
+bool ha_entity_source_add_vacuum_batch(cJSON *root, const ha_discovered_entity_t *items, size_t count, size_t offset);
+size_t ha_entity_source_read_vacuum_batch(const cJSON *result, ha_discovered_entity_t *items, size_t count, size_t offset);
+void ha_entity_source_vacuum_battery_only(ha_discovered_entity_t *items, size_t count);
+
 char *ha_entity_source_template(const char *domain, const char *search_literal, unsigned offset, unsigned page_size);
 void ha_entity_search_parse(const cJSON *entry, ha_entity_search_meta_t *out);
 void ha_entity_search_json(cJSON *entry, const ha_entity_search_meta_t *meta);
@@ -26,7 +54,7 @@ void ha_entity_search_json(cJSON *entry, const ha_entity_search_meta_t *meta);
 #define HA_DISCOVERY_DISPLAY_NAME \
     "{%% set name = a.get('friendly_name') or '' %%}" \
     "{%% if not name %%}" \
-    "{%% set name = entity_name(s.entity_id) or '' %%}" \
+    "{%% set name = (entity_name(s.entity_id) or '') if entity_name is defined else '' %%}" \
     "{%% set dn = device_name(s.entity_id) or '' %%}" \
     "{%% if dn and name != dn and not name.startswith(dn ~ ' ') %%}" \
     "{%% set name = (dn ~ ' ' ~ name)|trim %%}" \

@@ -114,6 +114,8 @@ static void test_lookup(void)
         {"en", "roborock.state.docked", "Docked"},
         {"de", "ota.receiving", "Firmware wird empfangen ..."},
         {"en", "ota.receiving", "Receiving firmware..."},
+        {"de", "solar.baseline", "Basis"},
+        {"en", "solar.baseline", "Baseline"},
         {"de", "solar.details_title", "Solarprognose heute"},
         {"en", "solar.details_title", "Solar forecast today"},
         {"de", "solar.remaining", "Verbleibend"},

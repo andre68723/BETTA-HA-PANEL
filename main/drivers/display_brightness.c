@@ -128,6 +128,20 @@ void display_note_activity(void)
     display_restart_dim_timer();
 }
 
+bool display_note_alarm_activity(void)
+{
+    if (!display_is_ready() || !ui_display_protection_prepare_alarm()) return false;
+    if (!night_mode_active()) {
+        display_note_activity();
+        return true;
+    }
+    const int level = night_mode_brightness_percent();
+    s_policy.dimmed = true;
+    (void)display_set_brightness_percent(level > 0 ? level : 1);
+    display_restart_dim_timer();
+    return true;
+}
+
 void display_set_ambient_limit_percent(int percent)
 {
     display_policy_set_ambient(&s_policy, percent);

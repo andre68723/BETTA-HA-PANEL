@@ -18,10 +18,12 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "lwip/inet.h"
 #include "driver/gpio.h"
 #include "soc/soc_caps.h"
 
 #include "net/setup_passphrase.h"
+#include "net/setup_portal_dns.h"
 #include "net/wifi_diag_store.h"
 #include "net/c6_memory.h"
 
@@ -158,10 +160,21 @@ static void wifi_mgr_reset_reconnect_state(void)
 
 static void wifi_mgr_set_setup_ap_state(bool active, const char *ssid)
 {
+    bool was_active = s_setup_ap_active;
     s_setup_ap_active = active;
     if (active && ssid != NULL) {
         strlcpy(s_setup_ap_ssid, ssid, sizeof(s_setup_ap_ssid));
+        esp_err_t err = setup_portal_dns_start(s_wifi_ap_netif);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG_WIFI, "Setup portal DNS unavailable: %s", esp_err_to_name(err));
+        }
     } else {
+        if (was_active) {
+            esp_err_t err = setup_portal_dns_stop();
+            if (err != ESP_OK) {
+                ESP_LOGW(TAG_WIFI, "Could not stop setup portal DNS: %s", esp_err_to_name(err));
+            }
+        }
         s_setup_ap_ssid[0] = '\0';
         s_setup_ap_password[0] = '\0';
     }
@@ -223,7 +236,7 @@ static void wifi_mgr_set_country_code_from_input(const char *country_code)
     const char *source = (country_code != NULL && country_code[0] != '\0') ? country_code : APP_WIFI_COUNTRY_CODE;
 
     if (!wifi_mgr_normalize_country_code(source, normalized, sizeof(normalized))) {
-        strlcpy(normalized, "US", sizeof(normalized));
+        strlcpy(normalized, "DE", sizeof(normalized));
     }
     strlcpy(s_wifi_country_code, normalized, sizeof(s_wifi_country_code));
 }
@@ -1203,6 +1216,23 @@ static esp_err_t wifi_mgr_ensure_stack_initialized(void)
     return ESP_OK;
 }
 
+static esp_err_t wifi_mgr_apply_static_ipv4(const wifi_ipv4_t *config)
+{
+    const esp_netif_ip_info_t address = {
+        .ip.addr = htonl(config->ip),
+        .netmask.addr = htonl(config->netmask),
+        .gw.addr = htonl(config->gateway),
+    };
+    esp_netif_dns_info_t dns = {0};
+    dns.ip.type = ESP_IPADDR_TYPE_V4;
+    dns.ip.u_addr.ip4.addr = htonl(config->dns);
+
+    /* Configure before Wi-Fi starts. The default STA handler emits GOT_IP after association. */
+    ESP_RETURN_ON_ERROR(esp_netif_dhcpc_stop(s_wifi_sta_netif), TAG_WIFI, "stop DHCP for static IPv4");
+    ESP_RETURN_ON_ERROR(esp_netif_set_ip_info(s_wifi_sta_netif, &address), TAG_WIFI, "set static IPv4");
+    return esp_netif_set_dns_info(s_wifi_sta_netif, ESP_NETIF_DNS_MAIN, &dns);
+}
+
 esp_err_t wifi_mgr_init(const wifi_mgr_config_t *cfg)
 {
     if (cfg == NULL || cfg->ssid == NULL || cfg->ssid[0] == '\0') {
@@ -1235,6 +1265,10 @@ esp_err_t wifi_mgr_init(const wifi_mgr_config_t *cfg)
         if (s_wifi_sta_netif == NULL) {
             return ESP_FAIL;
         }
+    }
+
+    if (cfg->ipv4.ip != 0) {
+        ESP_RETURN_ON_ERROR(wifi_mgr_apply_static_ipv4(&cfg->ipv4), TAG_WIFI, "configure static IPv4");
     }
 
     wifi_config_t wifi_cfg = {0};
@@ -1775,9 +1809,11 @@ esp_err_t wifi_mgr_get_sta_rssi(int8_t *out_rssi_dbm)
 #endif
 }
 
-esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count)
+esp_err_t wifi_mgr_scan(const char *country_code, wifi_mgr_scan_result_t *results, size_t max_results,
+                        size_t *out_count)
 {
 #if !SOC_WIFI_SUPPORTED && !CONFIG_ESP_HOSTED
+    (void)country_code;
     (void)results;
     (void)max_results;
     if (out_count != NULL) {
@@ -1834,6 +1870,7 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
     s_wifi_scan_last_status = 0;
 
     bool scan_started = false;
+    bool restore_country = false;
     if (restore_mode) {
         err = esp_wifi_set_mode(scan_mode);
         if (err != ESP_OK) {
@@ -1847,6 +1884,18 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
     }
     (void)wifi_mgr_apply_country_code();
     err = ESP_OK;
+    /* The setup page scans with the country typed into the form, before it is saved. */
+    char scan_country[APP_WIFI_COUNTRY_CODE_MAX_LEN] = {0};
+    if (country_code != NULL && wifi_mgr_normalize_country_code(country_code, scan_country, sizeof(scan_country)) &&
+        strcmp(scan_country, s_wifi_country_code) != 0) {
+        esp_err_t country_err = esp_wifi_set_country_code(scan_country, true);
+        if (country_err == ESP_OK) {
+            restore_country = true;
+        } else {
+            ESP_LOGW(TAG_WIFI, "Scan keeps country %s, %s rejected: %s", s_wifi_country_code, scan_country,
+                esp_err_to_name(country_err));
+        }
+    }
 
     if (wait_for_sta_start) {
         if (s_wifi_event_group == NULL) {
@@ -1922,32 +1971,18 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
         uint16_t fetch_count = found;
         err = esp_wifi_scan_get_ap_records(&fetch_count, records);
         if (err == ESP_OK) {
-            size_t out_idx = 0;
-            for (uint16_t i = 0; i < fetch_count && out_idx < max_results; i++) {
-                if (records[i].ssid[0] == '\0') {
-                    continue;
-                }
-                bool duplicate = false;
-                for (size_t j = 0; j < out_idx; j++) {
-                    if (memcmp(results[j].bssid, records[i].bssid, sizeof(results[j].bssid)) == 0) {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (duplicate) {
-                    continue;
-                }
-                strlcpy(results[out_idx].ssid, (const char *)records[i].ssid, sizeof(results[out_idx].ssid));
-                results[out_idx].rssi = records[i].rssi;
-                results[out_idx].authmode = (uint8_t)records[i].authmode;
-                results[out_idx].channel = records[i].primary;
-                memcpy(results[out_idx].bssid, records[i].bssid, sizeof(results[out_idx].bssid));
-                results[out_idx].connected =
-                    has_connected_ap &&
-                    (memcmp(records[i].bssid, connected_ap.bssid, sizeof(records[i].bssid)) == 0);
-                out_idx++;
+            for (uint16_t i = 0; i < fetch_count; i++) {
+                wifi_mgr_scan_result_t ap = {
+                    .rssi = records[i].rssi,
+                    .authmode = (uint8_t)records[i].authmode,
+                    .channel = records[i].primary,
+                    .connected = has_connected_ap &&
+                                 memcmp(records[i].bssid, connected_ap.bssid, sizeof(records[i].bssid)) == 0,
+                };
+                strlcpy(ap.ssid, (const char *)records[i].ssid, sizeof(ap.ssid));
+                memcpy(ap.bssid, records[i].bssid, sizeof(ap.bssid));
+                wifi_scan_merge_add(results, out_count, max_results, &ap);
             }
-            *out_count = out_idx;
         }
         free(records);
     }
@@ -1955,6 +1990,9 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
 cleanup:
     if (scan_started && err != ESP_OK) {
         (void)esp_wifi_scan_stop();
+    }
+    if (restore_country) {
+        (void)wifi_mgr_apply_country_code();
     }
 
     if (restore_mode) {

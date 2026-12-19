@@ -363,6 +363,12 @@ bool ha_client_serialize_media_player_attrs_compact(cJSON *src_attrs, char *out_
     bool any = false;
     any |= ha_client_copy_attr_dup(compact, "device_class", src_attrs, "device_class"); /* Inspector metadata */
     any |= ha_client_copy_attr_dup(compact, "supported_features", src_attrs, "supported_features"); /* the room card gates Play/Pause */
+    /* The alarm offers Stop only for an explicitly ungrouped player. Grouped
+     * players need no member list in the compact state. */
+    const cJSON *members = cJSON_GetObjectItemCaseSensitive(src_attrs, "group_members");
+    if (cJSON_IsArray(members) && cJSON_GetArraySize(members) <= 1) {
+        any |= ha_client_copy_attr_dup(compact, "group_members", src_attrs, "group_members");
+    }
     cJSON *volume_level = cJSON_GetObjectItemCaseSensitive(src_attrs, "volume_level");
     if (cJSON_IsNumber(volume_level)) {
         double volume = volume_level->valuedouble;
