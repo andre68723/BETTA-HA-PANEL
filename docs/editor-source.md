@@ -50,6 +50,7 @@ www/js/energy-timeline-colors.js energy flow palette, compact color controls and
 www/js/tile-previews.js  the schematic tile previews (solar, car, Sonos, `tilePreviewMarkup`) and the house page grid (before canvas)
 www/js/layout-history.js bounded layout/selection snapshots, edit grouping and Undo/Redo
 www/js/widget-actions.js validated page transfers, widget menu and target dialog
+www/js/page-transfer.js  one-page JSON export and import (append only, ids and canvas warnings)
 www/js/energy-canvas-preview.js  the Energy page's schematic preview on the canvas
 www/js/canvas.js      pages list, canvas, inspector, page and widget operations
 www/js/inspector-layout.js Inspector presentation: tabs, optional groups, wrapping entity fields and automatic Appearance fit
@@ -57,6 +58,8 @@ www/js/room-import.js room import: area pick, role assignment dialog with previe
 www/js/bind.js        event binding, editor start, bootstrap
 www/js/theme.js       theme editor
 www/js/menus.js       dropdown menus
+www/js/image-copy.js  layout preview PNG and image clipboard support
+www/js/lvgl-preview.js  panel screenshot and local simulator preview dialog
 www/js/main.js        calls `bootstrap()` once everything has loaded
 ```
 
@@ -95,6 +98,7 @@ JSON. The local toolbar identifies the test environment. Ctrl+C stops the server
 - `--variant panel4|panel10|paneljc|paneljc-v2|tab5` selects geometry, page limits and text-role metadata.
 - `--fixture path/to/layout.json` replaces the demo layout; an optional `states` array supplies synthetic readings.
   Layout-only files use the demo states, so unknown bindings show missing readings.
+  State entries can supply `main_device` and `area_name` for entity picker tests.
 - `--demo all` explicitly selects the default all-widgets layout for wide variants.
   `--demo compact` selects the smaller example with its own save file. Panel4 defaults to compact;
   its small geometry does not support the all-widgets layout.
@@ -148,6 +152,8 @@ Home Assistant and back without saving. Check for console errors and the generat
 ## Rules for the editor
 
 Entity searches expose unit, state class and source flags through both `/api/entities` and the on-demand discovery API.
+Discovery adds optional `main_device` and the effective `room`. A search may return same-name peers in `context`
+alongside the selectable `items`. Apply the picker's domain and slot rules to both before disambiguating names.
 Energy timeline fields distinguish cumulative counters, battery SOC and Solcast data; price sources require a supported
 time/price list. Keep the popup, autocomplete and local demo metadata aligned. Empty filtered results must never fall
 back to all sensors. The popup explains its domains, hard restrictions and soft ranking separately from loading status;

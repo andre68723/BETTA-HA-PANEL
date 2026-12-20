@@ -30,8 +30,8 @@ level. Logs and warnings remain available on cached runs. No JSON interface or a
 
 | Change | Read first |
 | --- | --- |
-| Widget/layout/font/gallery | `docs/appearance.md`, `docs/appearance-implementation.md`, `docs/widget-anatomy.md`, `docs/simulator.md`, `docs/development/testing.md` |
-| Editor/preview | `docs/editor-source.md`, `docs/appearance.md` |
+| Widget/layout/font/gallery | `PRODUCT.md`, `DESIGN.md`, `docs/appearance.md`, `docs/appearance-implementation.md`, `docs/widget-anatomy.md`, `docs/simulator.md`, `docs/development/testing.md` |
+| Editor/preview | `PRODUCT.md`, `DESIGN.md`, `docs/editor-source.md`, `docs/appearance.md` |
 | Board/memory/build | `docs/choose-display.md`, matching `docs/hardware/` guide, `docs/development/build.md`, `docs/development/components.md` |
 | HA/MQTT/API | `docs/home-assistant.md`, relevant `main/ha/` or `main/api/` code; `docs/notifications.md` when relevant. Browser-only diagnostic export: `docs/development/tools.md#home-assistant-template-export`. |
 | User behavior | Matching user guide and current version in `docs/release-notes.md` |
@@ -69,6 +69,10 @@ Panel10 and paneljc-v2 are compile-checked only; host/SDL success does not estab
   them. Node tests derive that order and omit only main.js bootstrap. Text needs matching English/German keys.
 - Inspector help: standalone bold headings with a blank line and explanation; section info buttons own long help.
   Warnings/status remain visible (warn/no-shorten); settings retain sentence summaries. Generated guide summaries equal English Inspector help; update German with them.
+- Design review (Impeccable, `docs/development/tools.md#impeccable`): editor changes in `components/webui/www/` must pass the
+  design hook (text >= 11 px, contrast >= 4.5:1, no side-stripe borders). On-device changes use `critique`/`audit`/`polish`
+  as the criteria for SDL renders (all four styles, built-in themes) and `widget-visual-review`; new or changed widgets
+  also get `tools/compare_editor_previews.py` against the editor preview. Findings are triaged, not blindly fixed.
 - Navigation: `ui/nav_layout.c`, APP_MAX_PAGES, editor maxPages/navIconIssue and /api/version limits stay in sync.
 - User-visible changes: update the matching guide and the current release delta. Tool/CI cleanup belongs in developer docs.
 

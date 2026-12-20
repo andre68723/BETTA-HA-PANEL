@@ -35,7 +35,7 @@ None beyond the entities.
 
 ## On the panel
 
-- Radial and horizontal show the extra readouts as small text, inside the arc or in a row under the bar when there is room.
+- Radial and horizontal show the extra readouts as small text, inside the arc or in a row under the bar when there is room. Horizontal bars of tiles with one height are equally thick, with or without these readouts.
 - A distance in metres is shown in km.
 - Read-only.
 

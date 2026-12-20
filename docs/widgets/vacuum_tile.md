@@ -19,7 +19,7 @@ Shows a `vacuum.*` entity's status, its **cleaning actions** and an optional map
 
 ## Requirements
 
-None beyond the entities.
+In the web editor, choose the vacuum first. The editor fills empty map, cleaning mode and battery fields when Home Assistant identifies one matching entity for each field. If several match, open that field's entity picker and look under **Suggested for this vacuum**. You can also search for an entity or enter its ID, including when Home Assistant has no match.
 
 ## Options
 

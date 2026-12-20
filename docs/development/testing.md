@@ -13,6 +13,9 @@ The [run levels](tools.md#checks) explain the existing stamp inputs, logs and ca
   Both panel4/paneljc suites remain complete, including the fixed Tab5 orientation case; hardware APIs are stubbed.
 - **Node editor:** functions and event → model → JSON/reload contracts, translations, firmware parity and controls.
   VM DOM/canvas stubs do not establish browser layout.
+- **Editor in a browser:** `tests/tools/test_editor_browser.py` drives the local editor in Chromium (Playwright, skipped
+  without it; `uv run --locked --group screenshots python -m unittest discover -s tests/tools -p test_editor_browser.py`):
+  dialog roles, Tab trap, Esc and focus return, canvas keyboard use, tab state, field names, 44 px targets and 12 px text at 390 px.
 - **Python tooling:** local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache failures.
   No device or Home Assistant access.
 - **Metadata:** HTML/i18n, bundles/gzip roundtrip, links, ceilings, fonts, cases and simulator field names.

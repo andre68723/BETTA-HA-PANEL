@@ -57,7 +57,7 @@ To keep the status from flickering, a reading must move 2 percentage points of h
 
 ## Size
 
-- Minimum: **280 × 220 px**.
+- Minimum: **280 × 150 px**.
 - Maximum: **dashboard width × dashboard height**, capped by the display's dashboard area.
 
 The minimum is a validation limit, not a recommended size. [Choose your display](../choose-display.md) lists the dashboard geometry; [Widget anatomy](../widget-anatomy.md) explains spacing and touch targets.

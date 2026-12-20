@@ -110,6 +110,23 @@ reported units and enum options literally; option order is not a severity scale.
 Review household names and values before sharing. Record the output as an
 owner-supplied HA UI snapshot, not a successful connector read or panel hardware test.
 
+## Impeccable
+
+[Impeccable](https://impeccable.style/docs/) is the design review aid for both user interfaces. Product facts are in
+`PRODUCT.md`, the design system in `DESIGN.md`; both are repository sources.
+
+- **Web editor and documentation styles (automatic):** the design hook scans edited `components/webui/www/` and
+  `docs/stylesheets/` files and reports contrast, text size and layout findings. `.impeccable/config.json` is shared and
+  excludes generated and local trees (`site/`, `build/`, `.local/`, `managed_components/`, `release/`);
+  `.impeccable/config.local.json` and `hook.cache.json` stay local. `impeccable hooks status` shows the wiring.
+- **On-device UI (manual):** the hook cannot read LVGL. Use `critique`, `audit` and `polish` as criteria on SDL renders
+  from `scripts/simulator.sh` and `scripts/layout_report.sh`, in all four styles and the built-in themes, together with the
+  `widget-visual-review` skill. Renders show layout fit, not hardware behavior.
+- **Parity:** after a widget change compare the editor preview with the SDL render (`tools/compare_editor_previews.py`).
+
+Triage every finding: fix real problems, persist the narrowest ignore (`impeccable hooks ignore-value`) for confirmed
+false positives with the reason, and leave unclear ones standing. Findings are not a release gate; `check.sh` stays the gate.
+
 ## Tool versions
 
 [pyproject.toml](https://github.com/andre68723/BETTA-HA-PANEL/blob/main/pyproject.toml) pins Python packages and declares

@@ -12,6 +12,8 @@ Most widgets use entities you already have. Choose them by name in the editor; t
 The panel reads states and sends control actions to Home Assistant. It has its own dashboard layout;
 HA's Lovelace dashboards and custom cards are not imported. MQTT is only needed if you choose it for messages.
 
+The panel reconnects after Home Assistant closes the connection, including when the close handshake fails.
+
 ??? info "If the panel stops connecting"
 
     Home Assistant bans an address after a few failed logins (`http.ban`), and a
