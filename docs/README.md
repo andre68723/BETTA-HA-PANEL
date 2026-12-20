@@ -36,7 +36,7 @@ The optional HTTP notification route needs YAML.
 !!! info "Development fork"
 
     These guides cover the fork by [andre68723](https://github.com/andre68723/BETTA-HA-PANEL), based on
-    upstream v0.8.2. The guides cover v0.9.2 and the v0.9.3-rc1 preview.
+    upstream v0.8.2. The guides cover v0.9.3.
     See the [release notes](release-notes.md) for changes and the
     [latest stable release](https://github.com/andre68723/BETTA-HA-PANEL/releases/latest)
     for downloads.

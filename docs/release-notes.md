@@ -4,7 +4,7 @@
 
 Changes of **this fork**, compared with upstream v0.8.2. The release notes of the original project (v0.8.2 and earlier, by Cpt_Kirk) are kept unchanged in [Upstream release notes](release-notes-upstream.md).
 
-## v0.9.3-rc1
+## v0.9.3
 
 Changes since [v0.9.2](#v092).
 
