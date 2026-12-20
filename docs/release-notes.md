@@ -8,31 +8,35 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2](#v092).
 
+### Widgets: new and changed
+
+**New** means a type added since v0.9.2; **Changed** means an existing type was updated. No widget type is new in this release.
+
+| Widget | Status | What is new or changed |
+| --- | --- | --- |
+| [Solar forecast](widgets/solar_forecast.md) | <span class="release-status release-status--changed">Changed</span> | An optional value in kWh per day draws a dashed line across the bars, labels it "Baseline N kWh" where there is room and turns the numbers of the days above it green. Set **Baseline consumption (kWh/day)** in the inspector; empty or 0 leaves the tile as before. |
+| [Media player](widgets/media_player.md), [Sonos favorites](widgets/sonos_favorites.md) | <span class="release-status release-status--changed">Changed</span> | Play/Pause, Previous and Next are dimmed when the player cannot perform the action in its current state. The editor preview follows the same rules. Playback states in the Media Player and Sonos Favorites use the selected language. Flat and Matte show the minus and plus buttons beside the volume bar, as Glass and Glow already did. |
+| [Gauge](widgets/gauge.md) | <span class="release-status release-status--changed">Changed</span> | The bar or blocks fill the room between the title row and the row of extra readings, without the 40 px limit. Tiles of one height draw the same bar, with or without extra readings; a tall tile without them leaves their row free. The name in the open segment of a radial gauge shrinks before it is cut ("Charging power" instead of "Charging po..."); the label keeps room for descenders. The unlit blocks and ring track keep at least 2:1 against the card in every theme, and the name keeps clear of the ring's end caps. |
+| [Air quality](widgets/air_quality_tile.md) | <span class="release-status release-status--changed">Changed</span> | The tile can be 150 px high instead of 220, for example to fit a fourth row of tiles; with a device rating or window bound it still needs 220 px. The advice stays; the reading names appear once there is room. |
+| [Weather](widgets/weather_tile.md) | <span class="release-status release-status--changed">Changed</span> | A day name that needs a smaller font ("Heute") stands on the same line as the other names. |
+| [Heating](widgets/heating_tile.md) | <span class="release-status release-status--changed">Changed</span> | The semi-arc tile drops its status line before it touches the ring or the knob. |
+| [Slider](widgets/slider.md) | <span class="release-status release-status--changed">Changed</span> | The value beside or above the bar uses the card's text colour; in the Light theme it was white on white. |
+| [Light](widgets/light_tile.md) | <span class="release-status release-status--changed">Changed</span> | Matte: the wide tile keeps its padding on the right; the switch, value and track no longer run to the tile edge. |
+| [Bambu printer](widgets/bambu_printer.md) | <span class="release-status release-status--changed">Changed</span> | An offline, unavailable or missing printer shows "—" and muted text for the nozzle and bed instead of its last temperatures; at the larger text steps the last-job caption shrinks instead of ending in dots. |
+
 ### Panel
 
 - **Fixed IPv4 address:** Wi-Fi setup and **Settings → Network** accept a fixed address, subnet mask, gateway and DNS server. DHCP is the default and resumes if the new address cannot be confirmed in the browser within two minutes.
 - **Wi-Fi country:** the setup page preselects the country from the browser's language region instead of US; without a region, and as the firmware default, it is DE. A saved country stays as it is. The network scan uses the country in the field, before it is saved.
 - **Wi-Fi scan list:** each network name appears once, with the signal of its strongest access point; hidden networks are left out. Choosing a network in the settings no longer fills the BSSID lock.
 - **Wi-Fi setup by QR code:** scan the code with a phone camera to join the setup network on first boot or when a saved network is unreachable. The phone can open the setup page in its Wi-Fi sign-in window. The display also shows the network name, password and address for manual setup.
-- **Solar forecast baseline:** an optional value in kWh per day draws a dashed line across the bars, labels it "Baseline N kWh" where there is room and turns the numbers of the days above it green. Set **Baseline consumption (kWh/day)** in the inspector; empty or 0 leaves the tile as before.
 - **Sonos alarm:** an optional top-bar control shows tomorrow’s alarm, edits the time and volume of an existing Sonos alarm and can open playback controls at the scheduled time.
-- **Media player:** Play/Pause, Previous and Next are dimmed when the player cannot perform the action in its current state. The editor preview follows the same rules. Playback states in the Media Player and Sonos Favorites use the selected language.
-- **Horizontal gauge:** the bar or blocks fill the room between the title row and the row of extra readings, without the 40 px limit. Tiles of one height draw the same bar, with or without extra readings; a tall tile without them leaves their row free.
-- **Gauge:** the name in the open segment of a radial gauge shrinks before it is cut ("Charging power" instead of "Charging po..."); the label keeps room for descenders.
 - **Navigation:** a bar with a single page shows its title in full up to half the bar width.
-- **Gauge:** the unlit blocks and ring track keep at least 2:1 against the card in every theme, and the name keeps clear of the ring's end caps.
 - **Energy:** a two-line value in a node steps down before it touches the ring; "Battery 64 %" no longer leaves the % on its own line. On the Tab5 the Grid and Battery values stay on two lines ("↓9.20 kWh", "↑7.60 kWh") instead of wrapping into three.
 - **Popups:** the titles of the connection and energy popups use the label size, like their rows.
-- **Weather days:** a day name that needs a smaller font ("Heute") stands on the same line as the other names.
-- **Room air:** the tile can be 150 px high instead of 220, for example to fit a fourth row of tiles; with a device rating or window bound it still needs 220 px. The advice stays; the reading names appear once there is room.
-- **Heating:** the semi-arc tile drops its status line before it touches the ring or the knob.
-- **Slider:** the value beside or above the bar uses the card's text colour; in the Light theme it was white on white.
-- **Matte light tile:** the wide tile keeps its padding on the right; the switch, value and track no longer run to the tile edge.
 - **Tile edges:** Glass draws a fine border on all four sides. Matte uses a subtle inset outline to separate touching cards. Both appear on the panel and in the editor preview, with the same saved tile positions and sizes.
 - **Status text:** the room chips, the lock state and the printer status draw green, amber and red as text at 4.5:1 on their card in every theme; in the Light theme amber was 2.1:1.
 - **Disabled actions:** the label stays at 3:1 on its button in every style; the LVGL grey recolour is off.
-- **Bambu printer:** an offline, unavailable or missing printer shows "—" and muted text for the nozzle and bed instead of its last temperatures; at the larger text steps the last-job caption shrinks instead of ending in dots.
-- **Media player:** Flat and Matte show the minus and plus buttons beside the volume bar, as Glass and Glow already did.
 - **Navigation:** with many pages the shown tab keeps its whole title up to half the bar while the other tabs stay icons.
 
 ### Editor
