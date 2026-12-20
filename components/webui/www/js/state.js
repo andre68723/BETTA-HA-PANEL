@@ -17,6 +17,8 @@ function widgetSizeLimitsForCanvas(type) {
 
   switch (type) {
     case "air_quality_tile":
+      return { minW: 280, minH: 150, maxW: CANVAS_WIDTH, maxH: CANVAS_HEIGHT };
+    case "air_quality_rows":
       return { minW: 280, minH: 220, maxW: CANVAS_WIDTH, maxH: CANVAS_HEIGHT };
     case "sensor":
       return { minW: 120, minH: 80, maxW: CANVAS_WIDTH, maxH: CANVAS_HEIGHT };
@@ -109,6 +111,8 @@ function widgetSizeType(widget) {
   if (widget?.type === "gauge" && widget.style_variant === "horizontal") return "gauge_horizontal";
   // A weather tile that can show the forecast days needs the room of the forecast tile (layout_validate.c).
   if (widget?.type === "weather_tile" && (widget.weather_selector === true || widget.weather_view === "days")) return "weather_days";
+  // The device rating or window row of the room air tile needs the full height (layout_orientation.c).
+  if (widget?.type === "air_quality_tile" && (widget.native_rating_entity_id || widget.window_entity_id)) return "air_quality_rows";
   return widget?.type;
 }
 
@@ -169,6 +173,7 @@ const editor = {
     domain: "light",
     widgetType: "light_tile",
     search: "",
+    searchFromBinding: false,
     searchByDomain: {},
     searchDebounceId: null,
     loading: false,
@@ -229,6 +234,7 @@ const el = {
   widgetSearchInput: document.getElementById("widgetSearchInput"),
   canvas: document.getElementById("canvas"),
   canvasTitle: document.getElementById("canvasTitle"),
+  canvasSize: document.getElementById("canvasSize"),
   status: document.getElementById("status"),
   unsavedBadge: document.getElementById("unsavedBadge"),
   undoToast: document.getElementById("undoToast"),
@@ -543,6 +549,8 @@ bambuFields: document.getElementById("bambuFields"),
   fSolarForecastDay7: document.getElementById("fSolarForecastDay7"),
   fSolarForecastBarMaxLabel: document.getElementById("fSolarForecastBarMaxLabel"),
   fSolarForecastBarMax: document.getElementById("fSolarForecastBarMax"),
+  fSolarForecastBaselineLabel: document.getElementById("fSolarForecastBaselineLabel"),
+  fSolarForecastBaseline: document.getElementById("fSolarForecastBaseline"),
   fSolarForecastBarOrientationLabel: document.getElementById("fSolarForecastBarOrientationLabel"),
   fSolarForecastBarOrientation: document.getElementById("fSolarForecastBarOrientation"),
   gaugeOptions: document.getElementById("gaugeOptions"),
@@ -655,6 +663,15 @@ bambuFields: document.getElementById("bambuFields"),
   settingsTopbarWeatherSearchBtn: document.getElementById("settingsTopbarWeatherSearchBtn"),
   settingsWeatherEntityOptions: document.getElementById("settingsWeatherEntityOptions"),
   settingsTopbarStockEntity: document.getElementById("settingsTopbarStockEntity"),
+  settingsSonosAlarmVisible: document.getElementById("settingsSonosAlarmVisible"),
+  settingsSonosAlarmFields: document.getElementById("settingsSonosAlarmFields"),
+  settingsSonosAlarmEntity: document.getElementById("settingsSonosAlarmEntity"),
+  settingsSonosAlarmPlayer: document.getElementById("settingsSonosAlarmPlayer"),
+  settingsSonosAlarmPlayerChoice: document.getElementById("settingsSonosAlarmPlayerChoice"),
+  settingsSonosAlarmPlayerInfo: document.getElementById("settingsSonosAlarmPlayerInfo"),
+  settingsSonosAlarmWake: document.getElementById("settingsSonosAlarmWake"),
+  settingsSonosAlarmStatus: document.getElementById("settingsSonosAlarmStatus"),
+  settingsSonosAlarmSearch: document.getElementById("settingsSonosAlarmSearch"),
   settingsTopbarStockSearchBtn: document.getElementById("settingsTopbarStockSearchBtn"),
   settingsStockEntityOptions: document.getElementById("settingsStockEntityOptions"),
   settingsHardwareActiveBrightness: document.getElementById("settingsHardwareActiveBrightness"),

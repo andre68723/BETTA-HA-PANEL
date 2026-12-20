@@ -148,7 +148,7 @@ function initInspectorLayout() {
   // Display: what the tile shows.
   move("display", label(el.fShowName), el.fShowIconRow, byId("binaryOptions"));
   follow(byId("roomEntitiesFields"), [label(el.fRoomExtraMode), byId("fRoomExtraEntityWrap"), byId("fRoomExtraHint"), byId("fRoomExtraWarning")], "display");
-  follow(byId("solarForecastFields"), [label(el.fSolarForecastBarMax)], "display");
+  follow(byId("solarForecastFields"), [label(el.fSolarForecastBarMax), label(el.fSolarForecastBaseline)], "display");
   follow(byId("buttonOptions"), [label(el.fButtonAccentColor)], "display");
   move("display", byId("sliderOptions"), byId("graphOptions"), byId("solarForecastStyleOptions"), byId("gaugeOptions"),
     byId("sensorOptions"), byId("cameraOptions"));

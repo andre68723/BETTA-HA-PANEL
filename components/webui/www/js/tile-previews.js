@@ -32,14 +32,20 @@ function previewSupports(entityId, feature, unknown = true) {
   return typeof features === "number" ? (features & feature) !== 0 : unknown;
 }
 
+// Mirrors the media action in util/room_extra.c.
+function previewMediaPlaybackAction(id, state) {
+  if (state === "playing" && previewSupports(id, 1)) return "pause";
+  if (["paused", "idle", "on", "standby"].includes(state) && previewSupports(id, 16384)) return "play";
+  return "";
+}
+
 // Mirrors util/room_extra.c. A running entity without a usable Pause/Stop action is not an active button.
 function previewRoomAction(widget, direction = "toggle") {
   const id = widget.room_extra_entity_id, state = previewEntityState(id);
   const fallback = widget.room_extra_mode === "cover" ? "\u2191" : "\u25B6";
   let action = "";
   if (widget.room_extra_mode === "media_player") {
-    if (state === "playing" && previewSupports(id, 1)) action = "pause";
-    else if (["paused", "idle", "on", "standby"].includes(state) && previewSupports(id, 16384)) action = "play";
+    action = previewMediaPlaybackAction(id, state);
   } else {
     const pos = editor.stateMeta.get(id)?.current_position;
     if (direction === "up") {
@@ -88,15 +94,57 @@ function solarPreviewRows(widget) {
     { label: previewWeekday(6).slice(0, 2), entityId: widget.forecast_day_7_entity_id },
   ];
   const values = rows.map((row) => solarPreviewValue(row.entityId));
+  const factors = rows.map((row) => solarPreviewKwhPerUnit(row.entityId));
+  const baselineKwh = solarPreviewBaselineKwh(widget);
+  const firstDay = values.findIndex((value, index) => index >= 1 && value !== null);
+  const baseline = baselineKwh / factors[firstDay >= 1 ? firstDay : 1]; // in the unit of the bars
   const configuredMax = Number(widget.solar_forecast_bar_max_kwh);
   const maxValue = Number.isFinite(configuredMax) && configuredMax > 0
     ? configuredMax
-    : Math.max(1, ...values.filter((value) => value !== null));
+    : Math.max(baseline, ...values.filter((value) => value !== null)) || 1;
   return rows.map((row, index) => {
     const value = values[index];
     const percent = value === null ? 0 : clamp(Math.round((value * 100) / maxValue), 0, 100);
-    return { ...row, value, percent };
+    const above = baselineKwh > 0 && index >= 1 && value !== null && value * factors[index] > baselineKwh;
+    // Where the baseline sits on a bar's scale; none when a fixed bar maximum ends below it (w_solar_forecast.c).
+    const line = baseline > 0 && baseline <= maxValue ? (baseline * 100) / maxValue : null;
+    return { ...row, value, percent, above, line };
   });
+}
+
+function solarPreviewBaselineKwh(widget) {
+  const value = Number(widget.solar_forecast_baseline_kwh);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function solarPreviewKwhPerUnit(entityId) {
+  const unit = entityId ? entityDisplayInfo(entityId).unit : "";
+  return unit === "Wh" ? 0.001 : unit === "MWh" ? 1000 : 1;
+}
+
+// The header's right side: "Basis N kWh" when it fits beside the whole name, else the plain unit (solar_baseline_header()).
+function solarPreviewHeader(widget) {
+  const unit = `<div class="solar-preview-unit">kWh</div>`;
+  const baseline = solarPreviewBaselineKwh(widget);
+  const named = widgetShowsName(widget);
+  if (!baseline || (!named && !previewTextAdaptive())) return unit;
+  const number = String(Math.round(baseline * 10) / 10).replace(".", ",");
+  const text = `${t("preview.solar.baseline")} ${number} kWh`;
+  const size = textRoleSize("label", 24);
+  const name = String(widget.title || widget.id || widget.type);
+  const needed = previewTextWidth(text, size) + (named ? previewTextWidth(name, size) + 10 : 0);
+  if (needed > (Number(widget.rect && widget.rect.w) || 0) - 28) return unit;
+  return `<div class="solar-preview-unit solar-preview-baseline-label">${escapeHtml(text)}</div>`;
+}
+
+// With the baseline every horizontal row needs the same bar column, or the line would not be straight: the label and
+// value columns of solar_render(). Without it the rows keep their own widths.
+function solarPreviewColumns(widget) {
+  const content = Math.max(120, (Number(widget.rect && widget.rect.w) || 0) - 28);
+  const label = Math.max(50, Math.floor(content / 5));
+  const value = previewTextAdaptive() ? Math.floor(content / 2)
+    : Math.max(76, Math.floor(content / 4), previewTextWidth("88 kWh", textRoleSize("label", 24)) + 8);
+  return `--solar-label:${label}px;--solar-value:${value}px`;
 }
 
 function solarPreviewMarkup(widget) {
@@ -122,28 +170,34 @@ function solarPreviewMarkup(widget) {
     const remainingClass = split ? " has-rest" : "";
     const widthStyle = `width:${row.percent}%`;
     const heightStyle = `height:${row.percent}%`;
+    const aboveClass = row.above ? ' class="solar-preview-above"' : "";
+    // The baseline is drawn as one segment per column or row, so that it sits exactly on that bar's scale.
+    const track = (bar, side) => row.line === null ? bar
+      : `<div class="solar-preview-track">${bar}<b class="solar-preview-base" style="${side}:${row.line}%"></b></div>`;
     if (orientation === "vertical") {
       return `
         <div class="solar-preview-col${remainingClass}">
-          <div class="solar-preview-vbar"><i style="${heightStyle}"><u${split}></u></i></div>
+          ${track(`<div class="solar-preview-vbar"><i style="${heightStyle}"><u${split}></u></i></div>`, "bottom")}
           <strong>${escapeHtml(row.label)}</strong>
-          <span>${escapeHtml(solarPreviewFormatValue(row.value, false))}</span>
+          <span${aboveClass}>${escapeHtml(solarPreviewFormatValue(row.value, false))}</span>
         </div>
       `;
     }
     return `
       <div class="solar-preview-row${remainingClass}">
         <strong>${escapeHtml(row.label)}</strong>
-        <div class="solar-preview-hbar"><i style="${widthStyle}"><u${split}></u></i></div>
-        <span>${escapeHtml(solarPreviewFormatValue(row.value))}</span>
+        ${track(`<div class="solar-preview-hbar"><i style="${widthStyle}"><u${split}></u></i></div>`, "left")}
+        <span${aboveClass}>${escapeHtml(solarPreviewFormatValue(row.value))}</span>
       </div>
     `;
   }).join("");
+  const columns = orientation === "horizontal" && rows.some((row) => row.line !== null)
+    ? `;${solarPreviewColumns(widget)}` : "";
   return `
     <div class="solar-preview ${orientation}">
       ${widgetNamePreview(widget, "div", 'class="solar-preview-title"')}
-      <div class="solar-preview-unit">kWh</div>
-      <div class="solar-preview-body" style="--cols:${Math.max(1, rows.length)}">${rowMarkup}</div>
+      ${solarPreviewHeader(widget)}
+      <div class="solar-preview-body${columns ? " has-baseline" : ""}" style="--cols:${Math.max(1, rows.length)}${columns}">${rowMarkup}</div>
     </div>
     <div class="resize-handle"></div>
   `;
@@ -738,7 +792,14 @@ function tilePreviewMarkup(widget) {
       const cols = forecastPreviewCount(widget);
       const current = previewWeatherCondition(widget);
       const days = [t("preview.weather.today"), ...[1, 2, 3, 4, 5, 6].map(previewWeekday)];
-      const rainValues = [["5 %", "0 mm"], ["20 %", "0.2 mm"], ["80 %", "6.5 mm"], ["40 %", "1.4 mm"], ["10 %", "0 mm"], ["0 %", "0 mm"], ["30 %", "0.8 mm"]];
+      // As weather_set_col_rain(): one decimal only on adaptive boards with cards at least 100 px wide, else whole
+      // millimetres (rounded half to even like printf).
+      const colW = (w - 28 - 6 * (cols - 1)) / cols;
+      const decimals = previewTextAdaptive() && colW >= 100;
+      const mm = (value) => `${decimals || Number.isInteger(value) ? value
+        : Math.round(value) - (value % 2 === 0.5 ? 1 : 0)} mm`;
+      const rainValues = [["5 %", 0], ["20 %", 0.2], ["80 %", 6.5], ["40 %", 1.4], ["10 %", 0], ["0 %", 0], ["30 %", 0.8]]
+        .map(([chance, amount]) => [chance, mm(amount)]);
       const conditions = [editor.states.get(widget.entity_id) || "partlycloudy", "sunny", "rainy", "sunny", "partlycloudy", "sunny", "cloudy"];
       // The 10-inch boards (weather_tile_render.c without UI_TEXT_ADAPTIVE): a large icon with temperature and a two-line
       // condition, the report beside them, cards at most 96 px wide whose height decides the low and rain lines.
@@ -755,7 +816,7 @@ function tilePreviewMarkup(widget) {
       const rainLines = widget.show_precipitation === false ? 0 : fixed ? (cardH >= 210 ? 2 : cardH >= 180 ? 1 : 0) : (h >= 200 ? 2 : 0);
       const showLow = !fixed || cardH >= 150;
       const cards = days.slice(0, cols).map((d, i) =>
-        `<div class="tp-day"><span>${d}</span><i>${previewWeatherIcon(conditions[i])}</i><b>${22 - i}°</b>${showLow ? `<small>${11 + i}°</small>` : ""}${rainLines ? `<em class="tp-rain">${rainValues[i].slice(0, rainLines).join("<br>")}</em>` : ""}</div>`).join("");
+        `<div class="tp-day"><span${readabilityTextWidth(d, textRoleSize("label", 24)) > colW ? ' class="tp-day-fit"' : ""}>${d}</span><i>${previewWeatherIcon(conditions[i])}</i><b>${22 - i}°</b>${showLow ? `<small>${11 + i}°</small>` : ""}${rainLines ? `<em class="tp-rain">${rainValues[i].slice(0, rainLines).join("<br>")}</em>` : ""}</div>`).join("");
       const report = fixed && widget.secondary_entity_id ? t("preview.weather.report") : ""; // the panel shows the report attribute "s"
       const head = fixed
         ? `<div class="tp-wx-head tp-wx-fixed${shortHead ? " tp-wx-short" : ""}" style="--icon:${iconPx}px"><i>${current.icon}</i><div><b>21.5 °C</b><small>${current.text}${shortHead ? " | " : "<br>"}38 %</small></div>${report && w - 32 - iconPx - 218 >= 150 ? `<p>${escapeHtml(report)}</p>` : ""}</div>`
@@ -789,10 +850,17 @@ function tilePreviewMarkup(widget) {
       // rows (about 226 px plus the name line), so a tile below ~330 px shows none; shuffle and repeat need ~280 px.
       const showCover = h - 28 - (widgetShowsName(widget) ? 22 : 0) - 226 >= 72;
       const extras = w >= 280;
-      const playing = previewEntityState(widget.entity_id) === "playing";
-      const controls = previewControlClass(false, previewControlAvailable(widget.entity_id), false, true);
+      const state = previewEntityState(widget.entity_id);
+      const playing = state === "playing";
       const mediaMeta = editor.stateMeta.get(widget.entity_id) || {};
       const available = previewControlAvailable(widget.entity_id), action = previewControlClass(false, available);
+      // Mirror the panel's transport rules. Missing capability metadata keeps the legacy behavior.
+      const featuresKnown = typeof mediaMeta.supported_features === "number";
+      const canSkip = !featuresKnown || playing || state === "paused";
+      const canPlayPause = !featuresKnown || Boolean(previewMediaPlaybackAction(widget.entity_id, state));
+      const controls = previewControlClass(false, available && canPlayPause, false, true);
+      const previous = previewControlClass(false, available && canSkip && previewSupports(widget.entity_id, 16));
+      const next = previewControlClass(false, available && canSkip && previewSupports(widget.entity_id, 32));
       const shuffle = extras && previewSupports(widget.entity_id, 32768);
       const repeat = extras && previewSupports(widget.entity_id, 262144);
       const showArtist = showCover || h >= 234;
@@ -801,7 +869,7 @@ function tilePreviewMarkup(widget) {
       return `<div class="tp tp-media${showCover ? "" : " tp-media-nocover"}" style="${previewControlAccentStyle(widget)}">${name('div', 'class="tp-name"')}
         ${showCover ? '<div class="tp-cover"></div>' : ""}<div class="tp-track"><b>${pvText("song")}</b>${showArtist ? `<small>${pvText("artist")}</small>` : ""}</div>
         <div class="tp-media-progress"><small>1:24</small><div class="tp-bar"><i style="width:35%"></i></div><small>3:30</small></div>
-        <div class="tp-btns">${shuffle ? `<span class="${action}${available && mediaMeta.shuffle ? " control-selected-icon" : ""}">\u21C4</span>` : ""}<span class="${action}">\u23EE</span><span class="tp-primary ${controls}">${playing ? "\u23F8" : "\u23F5"}</span><span class="${action}">\u23ED</span>${repeat ? `<span class="${action}${available && mediaMeta.repeat && mediaMeta.repeat !== "off" ? " control-selected-icon" : ""}">\u21BB</span>` : ""}</div>
+        <div class="tp-btns">${shuffle ? `<span class="${action}${available && mediaMeta.shuffle ? " control-selected-icon" : ""}">\u21C4</span>` : ""}<span class="${previous}">\u23EE</span><span class="tp-primary ${controls}">${playing ? "\u23F8" : "\u23F5"}</span><span class="${next}">\u23ED</span>${repeat ? `<span class="${action}${available && mediaMeta.repeat && mediaMeta.repeat !== "off" ? " control-selected-icon" : ""}">\u21BB</span>` : ""}</div>
         <div class="tp-vol"><span class="tp-vol-btn">\u2212</span><i>\uD83D\uDD08</i><div class="tp-bar tp-bar-knob"><i style="width:45%"></i><u></u></div><span class="tp-vol-btn">+</span></div></div>${handle}`;
     }
     case "vacuum_tile": {
@@ -1214,21 +1282,25 @@ function tilePreviewMarkup(widget) {
         // gauge_apply_layout_horizontal(): on Panel4/Tab5 a tile under 80 px content height puts the extra readings in the
         // top row beside the value; otherwise they get a row under the bar when it has room.
         const infos = [widget.secondary_entity_id, widget.tertiary_entity_id].filter(Boolean).map((id) => `<span>${previewGaugeInfo(id)}</span>`);
-        const compact = previewTextAdaptive() && h - 20 < 80 && infos.length > 0;
-        const rowH = previewLineHeight(textRoleSize(previewTextAdaptive() ? "label" : "meta", 24));
+        const adaptive = previewTextAdaptive();
+        const contentH = h - 20;
+        const compact = adaptive && contentH < 80 && infos.length > 0;
+        // The row follows the tile height alone (KEY fitted to it on Panel4/Tab5, META on the 10-inch boards).
+        let valuePx = textRoleSize(adaptive ? "key" : "meta", adaptive ? 36 : 20);
+        const floor = Number(editor.appText?.floor) || 16;
+        const room = contentH < 80 ? contentH - 14 : contentH / 2;
+        while (adaptive && valuePx > floor && previewLineHeight(valuePx) > room) valuePx -= 2;
         const infoH = previewLineHeight(textRoleSize("value", 28));
-        const gap = compact ? 4 : 8;
-        const areaTop = rowH + gap;
-        let areaH = Math.max(6, h - 20 - areaTop);
-        const infoRow = !compact && infos.length > 0 && areaH >= 14 + 6 + infoH;
-        const extras = infoRow ? infos.join("") : "";
-        // The bar: half the free area (14-40 px), centred in it, above the extras row (VALUE) at the card's bottom.
-        if (infoRow) areaH -= infoH + 6;
-        const barH = Math.min(40, areaH / 2 < 14 ? Math.min(areaH, 14) : areaH / 2);
-        const barStyle = `style="top:${Math.round(10 + areaTop + (areaH - barH) / 2)}px;height:${Math.round(barH)}px"`;
+        const areaTop = previewLineHeight(valuePx) + 2;
+        const areaH = Math.max(6, contentH - areaTop);
+        // The extras row is reserved with or without extras, so tiles of one height get the same bar; the bar fills the rest.
+        const infoRoom = !(adaptive && contentH < 80) && areaH >= 24 + 2 + infoH; // GAUGE_ROW_BAR_MIN_H
+        const extras = infoRoom ? infos.join("") : "";
+        const barH = infoRoom ? areaH - infoH - 2 : areaH;
+        const barStyle = `style="top:${Math.round(10 + areaTop)}px;height:${Math.round(barH)}px"`;
         const bar = segmented ? previewSegments(...segments(20), "h").replace('class="tp-segs h"', `class="tp-segs h" ${barStyle}`)
           : `<div class="tp-bar tall" ${barStyle}><i style="width:${Math.round(fill * 100)}%"></i></div>`;
-        return `<div class="tp tp-gauge-h${compact ? " tp-gauge-compact" : ""}"><div class="tp-light-top">${name('span', '')}${compact ? infos.map((i) => i.replace("<span>", '<span class="tp-gauge-info">')).join("") : ""}<span>${gaugeValue}</span></div>${bar}${extras ? `<small class="tp-gauge-extras">${extras}</small>` : ""}</div>${handle}`;
+        return `<div class="tp tp-gauge-h${compact ? " tp-gauge-compact" : ""}"><div class="tp-light-top">${name('span', '')}${compact ? infos.map((i) => i.replace("<span>", '<span class="tp-gauge-info">')).join("") : ""}<span style="font-size:${valuePx}px">${gaugeValue}</span></div>${bar}${extras ? `<small class="tp-gauge-extras">${extras}</small>` : ""}</div>${handle}`;
       }
       // Vertical: the value on top, the bar, then the name (w_gauge.c).
       const bar = segmented ? previewSegments(...segments(10), "v")

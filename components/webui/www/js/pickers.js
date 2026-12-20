@@ -140,6 +140,8 @@ function normalizeEntityPickerItems(items, domain) {
       id: item.id,
       name: String(item.name || item.id),
       room: String(item.room || ""),
+      main_device: String(item.main_device || ""),
+      search_context: item.search_context === true,
       area_id: String(item.area_id || ""),
       icon: String(item.icon || ""),
       device_class: String(item.device_class || ""),
@@ -154,6 +156,41 @@ function normalizeEntityPickerItems(items, domain) {
     }));
 }
 
+function entityPickerResponseItems(data) {
+  const context = Array.isArray(data.context) ? data.context : [];
+  return [...(Array.isArray(data.items) ? data.items : []), ...context.map(item => ({ ...item, search_context: true }))];
+}
+
+function entityPickerNameKey(value) {
+  return value.trim().toLowerCase();
+}
+
+function entityPickerDuplicateDetails(items) {
+  const byName = new Map();
+  for (const item of items) {
+    const key = entityPickerNameKey(item.name || item.id);
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(item);
+  }
+  const byId = new Map();
+  for (const peers of byName.values()) {
+    if (peers.length < 2) continue;
+    const contexts = peers.map(item => [item.main_device, item.room].map(value => value?.trim())
+      .filter(Boolean).join(" · "));
+    const counts = new Map();
+    for (const context of contexts) {
+      const key = entityPickerNameKey(context);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    peers.forEach((item, index) => {
+      const context = contexts[index];
+      byId.set(item.id, context && counts.get(entityPickerNameKey(context)) === 1
+        ? context : [context, item.id].filter(Boolean).join(" · "));
+    });
+  }
+  return byId;
+}
+
 // Sensors of one device are often named alike (battery, temperature, humidity): the class tells them apart.
 function entityIdWithClass(item) {
   const label = entityHasDeviceClass(item.id) ? deviceClassLabel(item.device_class, item.id) : "";
@@ -164,7 +201,7 @@ function entityPickerRoomLabel(item) {
   return item.room || t("entity_picker.unassigned_room");
 }
 
-function mergeEntityPickerItemsIntoEntities(items, domain) {
+function mergeEntityPickerItemsIntoEntities(items) {
   if (!Array.isArray(items) || !items.length) return;
   const byId = new Map(editor.entities.map((entity) => [entity.id, entity]));
   for (const item of items) {
@@ -174,6 +211,7 @@ function mergeEntityPickerItemsIntoEntities(items, domain) {
       Object.assign(existing, { search_flags: item.search_flags ?? existing.search_flags,
         supported_features: item.supported_features ?? existing.supported_features, capabilities: item.capabilities || existing.capabilities, unit: item.unit || existing.unit, state_class: item.state_class || existing.state_class,
         device_class: item.device_class || existing.device_class,
+        main_device: item.main_device, room: item.room,
         has_price_series: item.has_price_series ?? existing.has_price_series,
         has_solar_forecast: item.has_solar_forecast ?? existing.has_solar_forecast });
       continue;
@@ -181,8 +219,9 @@ function mergeEntityPickerItemsIntoEntities(items, domain) {
     const entity = {
       id: item.id,
       name: item.name || item.id,
-      domain: domain === "room" ? item.id.split(".")[0] : domain,
+      domain: item.id.split(".")[0],
       icon: item.icon || "",
+      main_device: item.main_device, room: item.room,
       capabilities: item.capabilities || {},
       search_flags: item.search_flags || 0, supported_features: item.supported_features,
       unit: item.unit || "", state_class: item.state_class || "", device_class: item.device_class || "",
@@ -321,7 +360,7 @@ function renderLightEntityPicker(data = {}) {
     (config.displayMode === "door" ? "contact_tile" : (config.widgetType || editor.lightPicker.widgetType));
   const ruleSlot = inspectorTarget?.slot || "primary";
   const sourceItems = Object.prototype.hasOwnProperty.call(data, "items")
-    ? data.items
+    ? entityPickerResponseItems(data)
     : editor.lightPicker.items;
   const cachedItems = normalizeEntityPickerItems(sourceItems, domain);
   let items = entityPickerAllowedItems(cachedItems, config);
@@ -329,6 +368,11 @@ function renderLightEntityPicker(data = {}) {
     // Rank (or restrict) the list by device class for the field being filled, like the inspector suggestions.
     items = applyEntityClassRule(items, ruleType, ruleSlot);
   }
+  const visibleItems = items.filter(item => !item.search_context);
+  const suggested = vacuumPickerSuggestions(inspectorTarget, domain, search);
+  const hasChoices = visibleItems.length > 0 || suggested.length > 0;
+  const duplicateDetails = entityPickerDuplicateDetails(suggested.length
+    ? [...new Map([...suggested, ...items].map(item => [item.id, item])).values()] : items);
   if (el.lightEntityPickerFilter) el.lightEntityPickerFilter.textContent = entityPickerFilterHint(config, ruleType, ruleSlot);
 
   if (el.lightEntityPickerTitle) {
@@ -350,7 +394,7 @@ function renderLightEntityPicker(data = {}) {
     const typed = search.toLowerCase();
     el.lightEntityPickerUseIdBtn.textContent = t("entity_picker.use_id", { id: typed });
     el.lightEntityPickerUseIdBtn.classList.toggle("hidden", Array.isArray(inspectorTarget?.stockSelection) || !inspectorTarget || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(typed)
-      || items.some(item => item.id === typed) || (strictEntitySourceType(ruleType) && !widgetEntitySourceMatches({ id: typed }, ruleType, ruleSlot)));
+      || [...visibleItems, ...suggested].some(item => item.id === typed) || (strictEntitySourceType(ruleType) && !widgetEntitySourceMatches({ id: typed }, ruleType, ruleSlot)));
   }
   renderEntityPickerCurrent(stockPickerTarget() ? null : inspectorTarget);
   renderStockPicker();
@@ -362,7 +406,7 @@ function renderLightEntityPicker(data = {}) {
   }
 
   editor.lightPicker.items = items;
-  if (items.length > 0 || data.status === "ready" || data.status === "refreshing") {
+  if (!data.localSuggestions && (items.length > 0 || data.status === "ready" || data.status === "refreshing")) {
     // Cache the unfiltered response: another field may allow different domains or Room candidates.
     if (data.status === "ready" || data.status === "refreshing") {
       editor.lightPicker.itemsByDomain[cacheKey] = cachedItems;
@@ -370,7 +414,7 @@ function renderLightEntityPicker(data = {}) {
     }
     editor.lightPicker.hasLoaded = true;
     editor.lightPicker.loadedByDomain[cacheKey] = true;
-    mergeEntityPickerItemsIntoEntities(items, domain);
+    mergeEntityPickerItemsIntoEntities(visibleItems);
   }
   editor.lightPicker.lastStatus = data.status || editor.lightPicker.lastStatus;
   if (domain === "room" && Array.isArray(data.areas)) {
@@ -381,15 +425,15 @@ function renderLightEntityPicker(data = {}) {
   let statusText = "";
   if (data.status === "disconnected") {
     statusText = t("entity_picker.disconnected");
-  } else if (!searchReady && !editor.lightPicker.items.length) {
+  } else if (!searchReady && !hasChoices) {
     statusText = t("entity_picker.search_hint", { count: config.minSearch, items: itemsLabel });
-  } else if (!liveSearch && searchReady && !editor.lightPicker.hasLoaded && !pending && !editor.lightPicker.items.length) {
+  } else if (!liveSearch && searchReady && !editor.lightPicker.hasLoaded && !pending && !hasChoices) {
     statusText = t("entity_picker.search_ready", { items: itemsLabel });
   } else if (data.status === "refreshing") {
     statusText = t("entity_picker.refreshing_items", { items: itemsLabel });
-  } else if (pending && !editor.lightPicker.items.length) {
+  } else if (pending && !hasChoices) {
     statusText = t("entity_picker.pending");
-  } else if (!editor.lightPicker.items.length) {
+  } else if (!hasChoices) {
     statusText = t("entity_picker.empty_items", { items: itemsLabel });
   }
   if (data.truncated) {
@@ -397,7 +441,7 @@ function renderLightEntityPicker(data = {}) {
   }
   el.lightEntityPickerStatus.textContent = statusText;
 
-  const loaded = Number.isFinite(Number(data.loaded)) ? Number(data.loaded) : editor.lightPicker.items.length;
+  const loaded = Number.isFinite(Number(data.loaded)) ? Number(data.loaded) : visibleItems.length;
   const rawTotal = Number.isFinite(Number(data.total)) ? Number(data.total) : 0;
   const limit = Number.isFinite(Number(data.limit)) && Number(data.limit) > 0 ? Number(data.limit) : loaded;
   const target = rawTotal > 0 ? Math.min(rawTotal, limit) : limit;
@@ -415,7 +459,9 @@ function renderLightEntityPicker(data = {}) {
       : t("entity_picker.progress", { loaded, target: target || "..." });
   }
 
-  const groups = groupEntityPickerItemsByRoom(editor.lightPicker.items);
+  const suggestedIds = new Set(suggested.map(item => item.id));
+  const groups = groupEntityPickerItemsByRoom(visibleItems.filter(item => !suggestedIds.has(item.id)));
+  if (suggested.length) groups.unshift({ room: t("entity_picker.vacuum_suggestions"), entries: suggested, suggested: true });
   el.lightEntityPickerRooms.innerHTML = "";
   if (domain === "room" && !inspectorTarget) {
     // Room card: pick an area; the card is pre-filled from what is in it.
@@ -446,7 +492,7 @@ function renderLightEntityPicker(data = {}) {
   for (const group of groups) {
     const details = document.createElement("details");
     details.className = "light-picker-room";
-    details.open = groups.length <= 3 || group.entries.length <= 8;
+    details.open = group.suggested || groups.length <= 3 || group.entries.length <= 8;
 
     const summary = document.createElement("summary");
     summary.textContent = `${group.room} (${group.entries.length})`;
@@ -461,7 +507,7 @@ function renderLightEntityPicker(data = {}) {
       button.title = item.id;
       button.innerHTML = `<strong></strong><span></span>`;
       button.querySelector("strong").textContent = item.name || item.id;
-      button.querySelector("span").textContent = entityIdWithClass(item);
+      setEntityPickerDetail(button.querySelector("span"), item, duplicateDetails);
       button.classList.toggle("is-current", !inspectorTarget?.append && item.id === inspectorTarget?.input?.value.trim());
       const selection = stockPickerTarget()?.stockSelection;
       if (selection) {
@@ -640,16 +686,23 @@ function entityFirstAddTile(item, choice) {
 }
 
 // One result row of the picker: the entity and a chip per tile that fits it.
-function entityFirstRow(item) {
+function setEntityPickerDetail(detail, item, duplicateDetails) {
+  const context = duplicateDetails.get(item.id);
+  detail.textContent = context || entityIdWithClass(item);
+  detail.classList.toggle("entity-picker-context", Boolean(context));
+}
+
+function entityFirstRow(item, duplicateDetails) {
   const row = document.createElement("div");
   row.className = "light-picker-entity entity-first-row";
   row.title = item.id;
   const text = document.createElement("div");
   text.className = "entity-first-text";
+  text.id = `entity-first-${item.id}`;
   const name = document.createElement("strong");
   name.textContent = item.name || item.id;
   const id = document.createElement("span");
-  id.textContent = entityIdWithClass(item);
+  setEntityPickerDetail(id, item, duplicateDetails);
   text.append(name, id);
   row.appendChild(text);
   const chips = document.createElement("div");
@@ -660,6 +713,7 @@ function entityFirstRow(item) {
     chip.type = "button";
     chip.className = "entity-first-chip";
     chip.textContent = t(`wizard.entity.t.${choice.key}`);
+    chip.setAttribute("aria-describedby", text.id);
     chip.onclick = () => {
       closeLightEntityPicker();
       closeAddTileDialog();
@@ -724,6 +778,7 @@ function openLightEntityPicker(widgetType = "light_tile", options = {}) {
   editor.lightPicker.domain = config.domain;
   const initialSearch = typeof options.initialSearch === "string" ? options.initialSearch.trim() : "";
   editor.lightPicker.search = initialSearch || (options.resetSearch === true ? "" : editor.lightPicker.searchByDomain[config.domain] || "");
+  editor.lightPicker.searchFromBinding = Boolean(initialSearch && options.searchFromBinding);
   if (el.lightEntityPickerSearch) {
     el.lightEntityPickerSearch.value = editor.lightPicker.search;
   }
@@ -734,7 +789,7 @@ function openLightEntityPicker(widgetType = "light_tile", options = {}) {
     !editor.lightPicker.hasLoaded &&
     entityPickerSearchReady(config) &&
     (entityPickerLiveSearchEnabled(config) || initialSearch.length > 0);
-  el.lightEntityPickerOverlay.classList.remove("hidden");
+  modalOpen(el.lightEntityPickerOverlay, closeLightEntityPicker);
   renderLightEntityPicker({
     status: editor.lightPicker.hasLoaded ? "ready" : (shouldAutoFetch ? "pending" : "idle"),
     pending: shouldAutoFetch,
@@ -745,6 +800,46 @@ function openLightEntityPicker(widgetType = "light_tile", options = {}) {
   }
   // Typing replaces a start search the editor chose.
   if (options.selectSearch && el.lightEntityPickerSearch) { el.lightEntityPickerSearch.focus(); el.lightEntityPickerSearch.select(); }
+  else el.lightEntityPickerSearch?.focus();
+}
+
+function removeLightEntityPickerBinding() {
+  const picker = editor.lightPicker;
+  const target = picker.inspectorTarget;
+  if (!removeInspectorEntity(target)) return;
+  const currentTarget = target.resolveAfterRemoval?.();
+  if (!currentTarget || currentTarget.input !== target.input) {
+    closeLightEntityPicker();
+    return;
+  }
+  target.excludedEntityIds = currentTarget.excludedEntityIds;
+  picker.configOverride.excludedEntityIds = currentTarget.excludedEntityIds;
+
+  clearLightEntityPickerPoll();
+  clearLightEntityPickerSearchDebounce();
+  picker.requestSeq += 1;
+  if (picker.searchFromBinding) {
+    cancelLightEntityPickerRequest();
+    picker.search = "";
+    picker.searchFromBinding = false;
+  }
+  const config = entityPickerConfig();
+  picker.searchByDomain[config.domain] = picker.search;
+  const cacheKey = entityPickerCacheKey(config.domain);
+  picker.hasLoaded = picker.loadedByDomain[cacheKey] === true;
+  picker.loading = !picker.hasLoaded && entityPickerSearchReady(config);
+  // Search-on-submit fields can suggest known entities while the query is empty.
+  const localSuggestions = !picker.hasLoaded && !picker.loading && !entityPickerSearchValue();
+  picker.items = picker.itemsByDomain[cacheKey] || (localSuggestions ? editor.entities : []);
+  renderLightEntityPicker({
+    items: picker.items,
+    status: picker.hasLoaded ? "ready" : picker.loading ? "pending" : "idle",
+    pending: picker.loading,
+    truncated: picker.truncatedByDomain[cacheKey] === true,
+    localSuggestions,
+  });
+  el.lightEntityPickerSearch?.focus({ preventScroll: true });
+  if (picker.loading) void fetchLightEntityPicker();
 }
 
 function closeLightEntityPicker() {
@@ -753,9 +848,11 @@ function closeLightEntityPicker() {
   editor.lightPicker.requestSeq += 1;
   cancelLightEntityPickerRequest();
   editor.lightPicker.loading = false;
-  if (el.lightEntityPickerOverlay) {
-    el.lightEntityPickerOverlay.classList.add("hidden");
+  const modal = modalStack.find(entry => entry.overlay === el.lightEntityPickerOverlay);
+  if (modal?.anchor?.closest?.("[hidden], .hidden") && el.optionalEntityAdd?.getClientRects().length) {
+    modal.anchor = el.optionalEntityAdd;
   }
+  modalClose(el.lightEntityPickerOverlay);
   editor.lightPicker.inspectorTarget = null;
   editor.lightPicker.configOverride = null;
   if (el.lightEntityPickerBlankBtn) {
@@ -789,13 +886,13 @@ function openAddTileDialog() {
   filterAddTileTypes("");
   const types = document.getElementById("addTileTypes");
   if (types) sortItemsAlphabetically(types, "add-tile-type", "add-tile-group");
-  el.addTileOverlay.classList.remove("hidden");
+  modalOpen(el.addTileOverlay, closeAddTileDialog);
   el.addTileSearch?.focus();
 }
 
 function closeAddTileDialog() {
   addTileSearchSeq += 1;
-  el.addTileOverlay?.classList.add("hidden");
+  modalClose(el.addTileOverlay);
 }
 
 function filterAddTileTypes(query) {
@@ -832,9 +929,12 @@ async function runAddTileSearch() {
       return;
     }
     if (seq !== addTileSearchSeq) return;
-    const items = normalizeEntityPickerItems(data.items, "any").filter(item => entityFirstSuggestions(item.id, item.device_class, item).length);
+    const candidates = normalizeEntityPickerItems(entityPickerResponseItems(data), "any")
+      .filter(item => entityFirstSuggestions(item.id, item.device_class, item).length);
+    const duplicateDetails = entityPickerDuplicateDetails(candidates);
+    const items = candidates.filter(item => !item.search_context);
     results.textContent = "";
-    for (const item of items.slice(0, ADD_TILE_MAX_RESULTS)) results.appendChild(entityFirstRow(item));
+    for (const item of items.slice(0, ADD_TILE_MAX_RESULTS)) results.appendChild(entityFirstRow(item, duplicateDetails));
     if (data.pending !== true) {
       status.textContent = !items.length
         ? t("entity_picker.empty_items", { items: t("wizard.entity.items") })

@@ -4,11 +4,15 @@
  * Live view / Preview: one toolbar action and dialog for two environments.
  *  - Editor served by a panel: one GET /api/screenshot.jpg snapshot (JPEG from the panel's hardware encoder) of the panel's LVGL content, fetched on open and on Refresh.
  *  - Local editor (body[data-local-ui], enabled by the local startup): SDL/LVGL render of the edited page via /api/local/simulator.
- * Never switches the panel page, saves the layout or polls. Part of the web editor: classic scripts loaded in the order of
+ * ← and → (and the two buttons) page through the saved pages: a panel is switched with POST /api/navigate and then
+ * photographed, the local editor renders the page. Never saves the layout or polls. Part of the web editor: classic scripts loaded in the order of
  * index.html, sharing one global scope (see docs/editor-source.md).
  */
 
 const LIVE_VIEW_TIMEOUT_MS = 30000;
+const LIVE_VIEW_STEP_DELAY_MS = 250; // rapid presses load the last page only
+const LIVE_VIEW_SETTLE_MS = 600; // the panel switches pages on its UI task after answering
+const LIVE_VIEW_NAVIGATE_TIMEOUT_MS = 10000;
 
 // Browser services behind one object so tests can replace them.
 const liveViewEnv = {
@@ -50,6 +54,10 @@ const liveView = {
   previous: false,
   dialog: null,
   trigger: null,
+  pageId: null, // the page shown or asked for; null while the panel's own page is unknown
+  target: null, // the page the panel still has to switch to
+  stepTimer: null,
+  navigation: Promise.resolve(), // page switches are sent one after the other, so the last one wins
 };
 
 function liveViewMode() {
@@ -75,6 +83,69 @@ function liveViewStatus(text, kind = "") {
   node.dataset.kind = kind;
 }
 
+// The pages to page through: what the panel has (the saved layout), or what the local editor renders (the edited one).
+function liveViewPages() {
+  if (liveViewMode() === "local") return editor.layout?.pages || [];
+  try { return JSON.parse(savedLayoutSnapshot)?.pages || []; } catch (_) { return []; }
+}
+
+function liveViewPageName() {
+  const id = liveView.pageId;
+  const page = liveViewPages().find((item) => item.id === id);
+  return page ? page.title || page.id : t("live.page.current");
+}
+
+function liveViewStep(delta) {
+  const pages = liveViewPages();
+  if (pages.length < 2 || !liveViewAvailable()) return;
+  const from = pages.findIndex((page) => page.id === (liveView.pageId ?? editor.selectedPageId));
+  const next = from < 0 ? (delta > 0 ? 0 : pages.length - 1) : (from + delta + pages.length) % pages.length;
+  liveView.pageId = pages[next].id;
+  if (liveViewMode() === "device") liveView.target = liveView.pageId;
+  liveViewCancel(); // an image on its way shows an outdated page
+  liveViewStopStep();
+  liveView.previous = Boolean(liveView.current);
+  liveViewStatus(t(liveViewMode() === "device" ? "live.loading.device" : "live.loading.local"), "busy");
+  liveViewRefreshUi();
+  liveView.stepTimer = liveViewEnv.setTimeout(() => { liveView.stepTimer = null; void liveViewLoad(); }, LIVE_VIEW_STEP_DELAY_MS);
+}
+
+function liveViewStopStep() {
+  if (liveView.stepTimer !== null) liveViewEnv.clearTimeout(liveView.stepTimer);
+  liveView.stepTimer = null;
+}
+
+async function liveViewNavigate(page) {
+  const controller = liveViewEnv.newAbort();
+  const timer = liveViewEnv.setTimeout(() => controller.abort(), LIVE_VIEW_NAVIGATE_TIMEOUT_MS);
+  try {
+    const response = await liveViewEnv.fetch("/api/navigate", {
+      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ page }), signal: controller.signal,
+    });
+    if (!response.ok) {
+      const error = new Error(response.statusText || String(response.status));
+      error.liveStatus = response.status;
+      throw error;
+    }
+  } finally {
+    liveViewEnv.clearTimeout(timer);
+  }
+}
+
+// Switches the panel to the page asked for before its image is taken. False when a newer request took over.
+async function liveViewSwitchPage(load) {
+  const page = liveView.target;
+  const sent = liveView.navigation.then(() => (liveView.load === load ? liveViewNavigate(page) : null));
+  liveView.navigation = sent.catch(() => {});
+  await sent;
+  if (liveView.load !== load) return false;
+  await new Promise((resolve) => liveViewEnv.setTimeout(resolve, LIVE_VIEW_SETTLE_MS));
+  if (liveView.load !== load) return false;
+  liveView.target = null;
+  return true;
+}
+
 function liveViewRefreshUi() {
   const busy = liveView.load !== null;
   const refresh = liveViewEl("liveViewRefresh");
@@ -85,6 +156,8 @@ function liveViewRefreshUi() {
   }
   const download = liveViewEl("liveViewDownload");
   if (download) download.disabled = !liveView.current;
+  const copy = liveViewEl("liveViewCopy");
+  if (copy) copy.disabled = !liveView.current;
   const body = liveViewEl("liveViewBody");
   if (body) {
     body.classList.toggle("is-busy", busy);
@@ -92,6 +165,13 @@ function liveViewRefreshUi() {
   }
   const image = liveViewEl("liveViewImage");
   if (image) image.hidden = !liveView.current;
+  const single = liveViewPages().length < 2;
+  for (const id of ["liveViewPrev", "liveViewNext"]) {
+    const arrow = liveViewEl(id);
+    if (arrow) arrow.disabled = single;
+  }
+  const name = liveViewEl("liveViewPage");
+  if (name && name.textContent !== liveViewPageName()) name.textContent = name.title = liveViewPageName();
 }
 
 function liveViewApplyTexts() {
@@ -112,6 +192,12 @@ function liveViewApplyTexts() {
   set("liveViewStyleLabel", "live.style");
   set("liveViewStepLabel", "live.step");
   set("liveViewLangLabel", "live.language");
+  for (const [id, key] of [["liveViewPrev", "live.page.previous"], ["liveViewNext", "live.page.next"], ["liveViewCopy", "image_copy.live_label"]]) {
+    const arrow = liveViewEl(id);
+    if (!arrow) continue;
+    arrow.title = t(key);
+    arrow.setAttribute("aria-label", t(key));
+  }
   const image = liveViewEl("liveViewImage");
   if (image) image.alt = t(liveViewKey("alt"));
   const dialog = liveViewEl("liveViewDialog");
@@ -134,13 +220,14 @@ function liveViewFailure(error, load) {
 
 async function liveViewFetchBlob(load) {
   if (liveViewMode() === "local") {
-    const page = editor.layout?.pages?.find((item) => item.id === editor.selectedPageId);
+    const pageId = liveView.pageId ?? editor.selectedPageId;
+    const page = editor.layout?.pages?.find((item) => item.id === pageId);
     const response = await liveViewEnv.fetch("/api/local/simulator", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: load.controller.signal,
       body: JSON.stringify({
-        layout: editor.layout, page_id: editor.selectedPageId,
+        layout: editor.layout, page_id: pageId,
         style: liveViewEl("liveViewStyle")?.value || "glow",
         text_step: Number(liveViewEl("liveViewStep")?.value || 0),
         language: liveViewEl("liveViewLang")?.value || "de",
@@ -153,7 +240,7 @@ async function liveViewFetchBlob(load) {
       error.liveStatus = response.status;
       throw error;
     }
-    load.caption = t("live.local.caption", { page: page?.title || editor.selectedPageId, variant: liveView.localConfig.variant });
+    load.caption = t("live.local.caption", { page: page?.title || pageId, variant: liveView.localConfig.variant });
     return response.blob();
   }
   const response = await liveViewEnv.fetch("/api/screenshot.jpg", {
@@ -182,6 +269,7 @@ function liveViewReleasePendingImage(load) {
 // what it owns and never touches the dialog state of a newer load.
 async function liveViewLoad() {
   if (liveView.load || !liveViewAvailable()) return;
+  liveViewStopStep();
   const load = { id: ++liveView.seq, controller: liveViewEnv.newAbort(), timer: null, url: null, timedOut: false, caption: "" };
   liveView.load = load;
   const device = liveViewMode() === "device";
@@ -198,12 +286,15 @@ async function liveViewLoad() {
     }, LIVE_VIEW_TIMEOUT_MS);
   }
   try {
+    // Awaited only with a switch pending: without one the picture is requested at once.
+    if (liveView.target !== null && !(await liveViewSwitchPage(load))) return;
     const blob = await liveViewFetchBlob(load);
     if (liveView.load !== load) return;
     load.url = liveViewEnv.createObjectURL(blob);
     await liveViewEnv.decode(load.url, load.controller.signal);
     if (liveView.load !== load) return;
     const old = liveView.current;
+    liveViewCopyStatus("");
     const time = liveViewEnv.now();
     liveView.current = { blob, url: load.url, time, name: `betta-panel-${liveViewStamp(time)}.jpg` };
     load.url = null;
@@ -257,8 +348,33 @@ function liveViewDownload() {
   link.remove();
 }
 
+function liveViewCopyStatus(key) {
+  const status = liveViewEl("liveViewCopyStatus");
+  if (status) status.textContent = key ? t(key) : "";
+}
+
+async function liveViewCopy() {
+  const shot = liveView.current;
+  if (!shot) return;
+  if (!canWriteImageClipboard()) {
+    liveViewCopyStatus("image_copy.manual");
+    return;
+  }
+  const button = liveViewEl("liveViewCopy");
+  if (button.hasAttribute("aria-disabled")) return;
+  button.setAttribute("aria-disabled", "true");
+  const png = pngFromUrl(shot.url);
+  const copied = await writeImageClipboard(png);
+  // A refused write may leave the encoding promise unconsumed.
+  if (!copied) await png.catch(() => {});
+  button.removeAttribute("aria-disabled");
+  if (liveView.current === shot) liveViewCopyStatus(copied ? "image_copy.copied" : "image_copy.manual");
+}
+
 function liveViewClose() {
+  liveViewStopStep();
   liveViewCancel();
+  liveView.target = null;
   // Nothing stays behind a closed dialog: the shown image, its Blob URL and the status are released; reopening takes a new shot.
   const shot = liveView.current;
   liveView.current = null;
@@ -266,6 +382,7 @@ function liveViewClose() {
   liveViewRelease(shot);
   liveViewEl("liveViewImage")?.removeAttribute("src");
   liveViewStatus("", "");
+  liveViewCopyStatus("");
   liveViewRefreshUi();
   liveViewEl("liveViewDialog")?.classList.add("hidden");
   if (liveView.trigger?.focus) liveView.trigger.focus();
@@ -275,10 +392,21 @@ function liveViewOpen() {
   if (!liveViewAvailable()) return;
   liveViewBuildDialog();
   liveViewApplyTexts();
+  // The panel does not report its page: known only after "Panel follows" sent one. The local editor renders the selected one.
+  liveView.pageId = liveViewMode() === "local" ? editor.selectedPageId : (followPageEnabled() ? followPageSent : null);
   liveViewEl("liveViewDialog").classList.remove("hidden");
   liveViewRefreshUi();
   liveViewEl("liveViewClose")?.focus();
   void liveViewLoad();
+}
+
+// Arrows page through, except in a select (they change its value there) and with a modifier (browser shortcuts).
+function liveViewKeydown(event) {
+  if (event.key === "Escape") return liveViewClose();
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target?.tagName === "SELECT") return;
+  event.preventDefault();
+  liveViewStep(event.key === "ArrowLeft" ? -1 : 1);
 }
 
 function liveViewBuildDialog() {
@@ -290,23 +418,32 @@ function liveViewBuildDialog() {
   dialog.setAttribute("aria-modal", "true");
   dialog.setAttribute("aria-labelledby", "liveViewTitle");
   dialog.innerHTML =
-    '<div class="live-view-card"><div class="live-view-head"><strong id="liveViewTitle"></strong>' +
+    '<div class="live-view-card" tabindex="-1"><div class="live-view-head"><strong id="liveViewTitle"></strong>' +
+    '<span class="live-view-pages"><button type="button" class="btn small" id="liveViewPrev" aria-keyshortcuts="ArrowLeft">&#8592;</button>' +
+    '<span id="liveViewPage" aria-live="polite"></span>' +
+    '<button type="button" class="btn small" id="liveViewNext" aria-keyshortcuts="ArrowRight">&#8594;</button></span>' +
     '<span class="live-view-local-controls">' +
     '<label><span id="liveViewStyleLabel"></span> <select id="liveViewStyle"><option>glow</option><option>flat</option><option>glass</option><option>matte</option></select></label>' +
     '<label><span id="liveViewStepLabel"></span> <select id="liveViewStep"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label>' +
     '<label><span id="liveViewLangLabel"></span> <select id="liveViewLang"><option value="de">de</option><option value="en">en</option></select></label></span>' +
     '<button type="button" class="btn small" id="liveViewRefresh"></button>' +
     '<button type="button" class="btn small" id="liveViewDownload" disabled></button>' +
+    '<button type="button" class="btn small toolbar-icon" id="liveViewCopy" disabled>' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path><path d="m11 17 2-3 2 2 2-3 1 4"></path></svg></button>' +
     '<button type="button" class="btn small" id="liveViewClose"></button></div>' +
     '<p class="live-view-note" id="liveViewNote"></p><p class="live-view-status" id="liveViewStatus" role="status"></p>' +
+    '<p class="live-view-status" id="liveViewCopyStatus" role="status"></p>' +
     '<div class="live-view-body" id="liveViewBody"><img id="liveViewImage" hidden alt=""></div></div>';
   document.body.appendChild(dialog);
+  liveViewEl("liveViewPrev").onclick = () => liveViewStep(-1);
+  liveViewEl("liveViewNext").onclick = () => liveViewStep(1);
   liveViewEl("liveViewRefresh").onclick = () => { void liveViewLoad(); };
   liveViewEl("liveViewDownload").onclick = liveViewDownload;
+  liveViewEl("liveViewCopy").onclick = liveViewCopy;
   liveViewEl("liveViewClose").onclick = liveViewClose;
   for (const id of ["liveViewStyle", "liveViewStep", "liveViewLang"]) liveViewEl(id).onchange = () => { void liveViewLoad(); };
   dialog.addEventListener("click", (event) => { if (event.target === dialog) liveViewClose(); });
-  dialog.addEventListener("keydown", (event) => { if (event.key === "Escape") liveViewClose(); });
+  dialog.addEventListener("keydown", liveViewKeydown);
 }
 
 // Called by the local startup after its configuration loaded and offers the render.

@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
+/* Top and navigation bar of the panel around the canvas (js/device-bars.js), in panel pixels and the panel theme's
+ * colours (the fallbacks are the built-in Dark theme). View only: they take no pointer and no focus. */
+.device-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 60px;
+  overflow: hidden;
+  transform: scale(var(--canvas-scale, 1));
+  transform-origin: top left;
+  pointer-events: none;
+  user-select: none;
+  background: var(--db-bg, #0d1723);
+  font-family: "BETTA Poppins", "IBM Plex Sans", "Segoe UI", sans-serif;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  --db-radius: 12px;
+}
+.device-bar[hidden] {
+  display: none;
+}
+body[data-ui-style="flat"] .device-bar {
+  --db-radius: 6px;
+}
+body[data-ui-style="matte"] .device-bar {
+  --db-radius: 8px;
+}
+.device-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--db-border, #2a3d50) 70%, transparent);
+}
+#deviceNavbar::after {
+  top: 0;
+  bottom: auto;
+}
+.device-bar > span {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.device-bar svg {
+  flex: none;
+  fill: currentColor;
+}
+.device-bar .db-date {
+  color: var(--db-muted, #a1b1c1);
+  font-size: var(--db-meta, 20px);
+}
+.device-bar .db-time {
+  color: var(--db-text, #eaf2fa);
+  font-size: var(--db-value, 28px);
+  text-align: center;
+}
+.device-bar .db-chip,
+.device-bar .db-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--db-chip-border, #385064) 80%, transparent);
+  border-radius: var(--db-radius);
+  background: color-mix(in srgb, var(--db-chip-bg, #1b2a3a) 70%, transparent);
+  font-size: var(--db-meta, 20px);
+}
+.device-bar .db-chip {
+  height: 40px;
+  gap: 3px;
+  color: var(--db-text, #eaf2fa);
+}
+.device-bar .db-wifi {
+  height: 36px;
+}
+.device-bar .db-on {
+  color: #03a9f4; /* TOPBAR_STATUS_CONNECTED_COLOR */
+}
+.device-bar .db-chip i {
+  font-style: normal;
+}
+.device-bar .db-weather {
+  justify-content: space-between;
+  padding: 0 12px 0 8px;
+}
+.device-bar .db-weather b {
+  font-weight: 500;
+}
+.device-bar .db-weather svg {
+  color: var(--db-weather, #eaf3fb);
+}
+.device-bar .db-crash {
+  display: flex;
+  justify-content: center;
+  color: #fbc02d;
+}
+.device-bar .db-tab {
+  top: 9px;
+  transform: none;
+  height: 42px;
+  gap: 6px;
+  color: var(--db-tab-idle, #a9c3d0);
+  font-size: var(--db-label, 24px);
+}
+.device-bar .db-tab > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-bar .db-tab.db-home {
+  gap: 8px;
+}
+.device-bar .db-home svg {
+  color: var(--db-home-idle, #9eb8c7);
+}
+.device-bar .db-tab.is-active {
+  border-color: var(--db-chip-border, #385064);
+  background: color-mix(in srgb, var(--db-chip-bg, #1b2a3a) 80%, transparent);
+  color: var(--db-tab-active, #6fe8ff);
+}
+.device-bar .db-home.is-active svg {
+  color: var(--db-home-active, #53e5ff);
+}

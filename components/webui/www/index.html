@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/css/preview-roles.css" />
   <link rel="stylesheet" href="/css/inspector.css" />
   <link rel="stylesheet" href="/css/live-preview.css" />
+  <link rel="stylesheet" href="/css/device-bars.css" />
 </head>
 <body>
   <div id="provisioningRoot" class="provisioning-shell hidden">
@@ -30,10 +31,12 @@
         <h1 id="provWifiTitle">Wi-Fi Provisioning</h1>
         <p id="provWifiSubtitle" class="provisioning-subtitle">Connect the panel to your Wi-Fi.</p>
         <label><span id="provWifiSsidLabel">SSID</span>
-          <input id="provWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" />
+          <input id="provWifiSsid" type="text" placeholder="MyWiFi" maxlength="32"
+                 autocapitalize="off" autocorrect="off" spellcheck="false" />
         </label>
         <label><span id="provWifiCountryCodeLabel">Country Code</span>
-          <input id="provWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" />
+          <input id="provWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="DE" maxlength="2"
+                 autocapitalize="characters" autocorrect="off" spellcheck="false" />
         </label>
         <div class="row">
           <button id="provScanWifiBtn" class="btn small" type="button">Scan</button>
@@ -41,15 +44,42 @@
             <option value="">No scan yet</option>
           </select>
         </div>
-        <div id="provWifiScanInfo" class="meta">Click "Scan" to list nearby networks.</div>
+        <div id="provWifiScanInfo" class="meta" role="status">Click "Scan" to list nearby networks.</div>
         <label><span id="provWifiPasswordLabel">Password</span>
-          <input id="provWifiPassword" type="password" placeholder="Wi-Fi password" maxlength="64" />
+          <input id="provWifiPassword" type="password" placeholder="Wi-Fi password" maxlength="64"
+                 autocapitalize="off" autocorrect="off" spellcheck="false" />
         </label>
         <label class="row row-inline">
           <input id="provWifiShowPassword" type="checkbox" />
           <span id="provWifiShowPasswordLabel">Show password</span>
         </label>
-        <div id="provWifiInfo" class="meta"></div>
+        <div id="provisioningStaticIpv4" class="form">
+          <label class="row row-inline">
+            <input type="checkbox" data-static-ipv4-enabled />
+            <span data-i18n="wifi.ipv4.enable">Use a fixed IPv4 address</span>
+          </label>
+          <div class="form hidden" data-static-ipv4-fields>
+            <div class="field-row">
+              <label class="field-md"><span data-i18n="wifi.ipv4.ip">IPv4 address</span>
+                <input name="ip" type="text" maxlength="15" disabled />
+              </label>
+              <label class="field-md"><span data-i18n="wifi.ipv4.netmask">Subnet mask</span>
+                <input name="netmask" type="text" maxlength="15" disabled />
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field-md"><span data-i18n="wifi.ipv4.gateway">Gateway</span>
+                <input name="gateway" type="text" maxlength="15" disabled />
+              </label>
+              <label class="field-md"><span data-i18n="wifi.ipv4.dns">DNS server</span>
+                <input name="dns" type="text" maxlength="15" disabled />
+              </label>
+            </div>
+            <p class="meta no-shorten" data-i18n="wifi.ipv4.help">Use an unused address outside the router’s DHCP pool. A trial expires after two minutes and restores DHCP.</p>
+            <div class="meta no-shorten" data-static-ipv4-address></div>
+          </div>
+        </div>
+        <div id="provWifiInfo" class="meta" role="status"></div>
         <button id="provWifiSaveBtn" class="btn primary" type="button">Save + Reboot</button>
       </div>
 
@@ -72,6 +102,11 @@
         <div id="provHaInfo" class="meta"></div>
         <button id="provHaSaveBtn" class="btn primary" type="button">Save + Reboot</button>
       </div>
+      <div id="staticIpv4TrialPage" class="provisioning-page hidden">
+        <h1 id="staticIpv4TrialTitle">Confirm fixed IPv4</h1>
+        <p id="staticIpv4TrialInfo" class="provisioning-subtitle" role="status"></p>
+        <button id="staticIpv4ConfirmBtn" class="btn primary" type="button">Keep this address</button>
+      </div>
       <div id="bootErrorPage" class="provisioning-page hidden">
         <h1 id="bootErrorTitle">Panel not reachable</h1>
         <p id="bootErrorText" class="provisioning-subtitle">The panel's settings could not be read. It may still be starting up or the Wi-Fi connection dropped briefly.</p>
@@ -82,6 +117,7 @@
   </div>
 
   <div id="editorShell" class="shell">
+    <a id="skipLink" class="skip-link" href="#workspaceMain">Skip to content</a>
     <aside class="sidebar">
       <header class="sidebar-header">
         <h1 id="sidebarTitle"><span id="sidebarTitleText">BETTA Editor</span><small id="appVersionLabel" class="app-version"></small></h1>
@@ -100,9 +136,9 @@
         </p>
       </header>
 
-      <div class="mode-tabs">
-        <button id="layoutTabBtn" class="btn tab active">Layout</button>
-        <button id="settingsTabBtn" class="btn tab">Settings</button>
+      <div class="mode-tabs" role="tablist">
+        <button id="layoutTabBtn" class="btn tab active" type="button" role="tab" aria-selected="true" aria-controls="layoutPane">Layout</button>
+        <button id="settingsTabBtn" class="btn tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPane">Settings</button>
       </div>
 
       <div id="layoutPane" class="pane">
@@ -333,7 +369,7 @@
                 <input id="settingsWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" />
               </label>
               <label class="field-xs"><span id="settingsWifiCountryCodeLabel">Country Code</span>
-                <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" />
+                <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="DE" maxlength="2" />
               </label>
             </div>
             <label class="field-md"><span id="settingsWifiBssidLabel">BSSID Lock (optional)</span>
@@ -349,6 +385,32 @@
             <label class="field-md"><span id="settingsWifiPasswordLabel">Password</span>
               <input id="settingsWifiPassword" type="password" placeholder="Leave empty to keep the stored password" maxlength="64" data-secret-flag="wifi.password_set" />
             </label>
+            <div id="settingsStaticIpv4" class="form">
+              <label class="row row-inline">
+                <input type="checkbox" data-static-ipv4-enabled />
+                <span data-i18n="wifi.ipv4.enable">Use a fixed IPv4 address</span>
+              </label>
+              <div class="form hidden" data-static-ipv4-fields>
+                <div class="field-row">
+                  <label class="field-md"><span data-i18n="wifi.ipv4.ip">IPv4 address</span>
+                    <input name="ip" type="text" maxlength="15" disabled />
+                  </label>
+                  <label class="field-md"><span data-i18n="wifi.ipv4.netmask">Subnet mask</span>
+                    <input name="netmask" type="text" maxlength="15" disabled />
+                  </label>
+                </div>
+                <div class="field-row">
+                  <label class="field-md"><span data-i18n="wifi.ipv4.gateway">Gateway</span>
+                    <input name="gateway" type="text" maxlength="15" disabled />
+                  </label>
+                  <label class="field-md"><span data-i18n="wifi.ipv4.dns">DNS server</span>
+                    <input name="dns" type="text" maxlength="15" disabled />
+                  </label>
+                </div>
+                <p class="meta no-shorten" data-i18n="wifi.ipv4.help">Use an unused address outside the router’s DHCP pool. A trial expires after two minutes and restores DHCP.</p>
+                <div class="meta no-shorten" data-static-ipv4-address></div>
+              </div>
+            </div>
             <div id="settingsWifiInfo" class="meta"></div>
           </div>
 
@@ -679,6 +741,26 @@
             </div>
             <datalist id="settingsStockEntityOptions"></datalist>
             <div id="settingsTopbarInfo" class="meta"></div>
+            <div class="form" id="settingsSonosAlarm">
+              <h3 data-i18n="settings.sonos_alarm.heading">Sonos alarm</h3>
+              <p class="meta no-shorten" data-i18n="settings.sonos_alarm.help">In the Sonos app, go to Settings (gear icon) → Alarms → Add alarm. Select the room for your speaker, set a time and tap Save.</p>
+              <label class="row"><input id="settingsSonosAlarmVisible" type="checkbox" />
+                <span data-i18n="settings.sonos_alarm.visible">Show alarm in top bar</span></label>
+              <div class="form" id="settingsSonosAlarmFields" hidden>
+                <label><span data-i18n="settings.sonos_alarm.entity">Sonos alarm</span>
+                  <select id="settingsSonosAlarmEntity"></select>
+                </label>
+                <p id="settingsSonosAlarmPlayerInfo" class="meta no-shorten" hidden></p>
+                <label id="settingsSonosAlarmPlayerChoice" hidden>
+                  <span data-i18n="settings.sonos_alarm.player">Sonos player for this alarm</span>
+                  <select id="settingsSonosAlarmPlayer"></select>
+                </label>
+                <button id="settingsSonosAlarmSearch" class="btn small" type="button" data-i18n="settings.sonos_alarm.search">Find Sonos alarms</button>
+                <div id="settingsSonosAlarmStatus" class="meta no-shorten" role="status"></div>
+                <label class="row"><input id="settingsSonosAlarmWake" type="checkbox" />
+                  <span data-i18n="settings.sonos_alarm.wake">Show alarm controls at the scheduled time</span></label>
+              </div>
+            </div>
             <button id="settingsTopbarResetBtn" class="btn small" type="button">Reset to defaults</button>
           </div>
 
@@ -833,9 +915,10 @@
       </div>
     </aside>
 
-    <main class="workspace">
+    <main id="workspaceMain" class="workspace" tabindex="-1" aria-labelledby="canvasTitle">
       <div class="workspace-top">
         <h2 id="canvasTitle">Canvas</h2>
+        <span id="canvasSize" class="canvas-size layout-toolbar-only"></span>
         <div id="status" class="status" role="status">Idle</div>
         <div class="layout-text-size layout-toolbar-only">
           <label for="settingsUiTextStep" id="settingsUiTextStepLabel">Text size</label>
@@ -851,6 +934,10 @@
           <label class="layout-follow-page" id="followPageLabel" title="Show the page chosen here on the panel too">
             <input id="followPageToggle" type="checkbox" />
             <span id="followPageText">Panel follows</span>
+          </label>
+          <label class="layout-follow-page" id="deviceBarsLabel" title="Show the panel's top and navigation bar around the canvas (view only)">
+            <input id="deviceBarsToggle" type="checkbox" />
+            <span id="deviceBarsText">Panel bars</span>
           </label>
           <button id="liveViewBtn" class="btn small live-view-btn" type="button" title="Live view" aria-label="Live view" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg>
@@ -946,8 +1033,50 @@
       </div>
       <div class="workspace-body">
         <div class="canvas-wrap">
+          <div class="canvas-view-row">
+            <span id="layoutImageStatus" class="page-code-note" role="status"></span>
+            <button id="layoutImageCopyBtn" class="btn small toolbar-icon" type="button" title="Copy preview image" aria-label="Copy preview image" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path><path d="m11 17 2-3 2 2 2-3 1 4"></path></svg>
+            </button>
+            <div id="canvasViewSwitch" class="canvas-view-switch" role="group" aria-label="Page view">
+              <button id="canvasViewPreviewBtn" class="toolbar-icon" type="button" title="Preview" aria-label="Preview" aria-pressed="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="9" rx="1.5"></rect><rect x="13" y="4" width="7" height="5" rx="1.5"></rect><rect x="13" y="11" width="7" height="9" rx="1.5"></rect><rect x="4" y="15" width="7" height="5" rx="1.5"></rect></svg>
+              </button>
+              <button id="canvasViewConfigBtn" class="toolbar-icon" type="button" title="Configuration" aria-label="Configuration" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"></path></svg>
+              </button>
+            </div>
+          </div>
           <div id="canvasStage" class="canvas-stage">
+            <div id="deviceTopbar" class="device-bar" aria-hidden="true" hidden></div>
             <div id="canvas" class="canvas"></div>
+            <div id="deviceNavbar" class="device-bar" aria-hidden="true" hidden></div>
+          </div>
+          <div id="pageConfigView" class="page-config" hidden>
+            <div class="page-code">
+              <div class="page-code-head">
+                <span id="pageConfigName" class="page-code-name"></span>
+                <span id="pageCopyNote" class="page-code-note" role="status"></span>
+                <button id="pageCopyBtn" class="btn small toolbar-icon" type="button" title="Copy" aria-label="Copy">
+                  <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path></svg>
+                  <svg class="icon-done" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4 4 10-11"></path></svg>
+                </button>
+                <button id="pageExportBtn" class="btn small toolbar-icon" type="button" title="Download JSON" aria-label="Download JSON">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 20h14"></path></svg>
+                </button>
+              </div>
+              <pre id="pageConfigJson" tabindex="0" aria-label="Page JSON, read-only"></pre>
+            </div>
+            <div class="page-config-import" role="group" aria-labelledby="pageImportHeading">
+              <h3 id="pageImportHeading">Import into this page</h3>
+              <p id="pageImportHint" class="meta no-shorten">Paste a page copied on a panel, or choose its file. It replaces the content of the selected page.</p>
+              <textarea id="pageImportPaste" spellcheck="false" aria-label="Paste page JSON here" placeholder="Paste page JSON here"></textarea>
+              <div class="page-config-import-actions">
+                <button id="pageImportBtn" class="btn primary" type="button" disabled>Import page</button>
+                <button id="pageImportFileBtn" class="btn" type="button">Choose file…</button>
+                <input id="pageImportFile" type="file" accept="application/json" hidden />
+              </div>
+            </div>
           </div>
         </div>
         <aside class="actions-panel">
@@ -965,7 +1094,7 @@
               <div class="meta warn" id="pageNavWarning" hidden></div>
               <label><span id="pageTitleLabel">Page title</span>
                 <div class="entity-input-row">
-                  <input id="pageTitleInput" type="text" />
+                  <input id="pageTitleInput" type="text" aria-labelledby="pageTitleLabel" />
                   <button id="applyPageBtn" class="btn small" type="button">Apply page title</button>
                 </div>
               </label>
@@ -1053,7 +1182,7 @@
               <details class="inspector-group" open>
                 <summary><span id="inspectorGroupDataLabel">Data</span></summary>
                 <div class="inspector-group-body">
-                  <label><span id="fTitleLabel">Name</span> <input id="fTitle" type="text" /></label>
+                  <label><span id="fTitleLabel">Name</span> <input id="fTitle" type="text" aria-labelledby="fTitleLabel" /></label>
                     <label class="row">
                       <input id="fShowName" type="checkbox" checked />
                       <span id="fShowNameLabel">Show name</span>
@@ -1554,6 +1683,9 @@
                     <label><span id="fSolarForecastBarMaxLabel">Bar max (kWh)</span>
                       <input id="fSolarForecastBarMax" type="number" min="0" step="0.1" placeholder="auto" />
                     </label>
+                    <label><span id="fSolarForecastBaselineLabel">Baseline consumption (kWh/day)</span>
+                      <input id="fSolarForecastBaseline" type="number" min="0" step="0.1" placeholder="off" />
+                    </label>
                   </div>
                 </div>
               </details>
@@ -1898,12 +2030,20 @@
               <details class="inspector-group">
                 <summary><span id="inspectorGroupPositionLabel">Position &amp; size</span></summary>
                 <div class="inspector-group-body">
-                  <div class="grid-2">
-                    <label>X <input id="fX" type="number" /></label>
-                    <label>Y <input id="fY" type="number" /></label>
-                    <label>W <input id="fW" type="number" /></label>
-                    <label>H <input id="fH" type="number" /></label>
-                  </div>
+                  <fieldset class="inspector-placement-group">
+                    <legend id="inspectorPlacementPosition">Position</legend>
+                    <div class="grid-2">
+                      <label><span id="fXLabel">From left</span><input id="fX" type="number" /></label>
+                      <label><span id="fYLabel">From top</span><input id="fY" type="number" /></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="inspector-placement-group">
+                    <legend id="inspectorPlacementSize">Size</legend>
+                    <div class="grid-2">
+                      <label><span id="fWLabel">Width</span><input id="fW" type="number" /></label>
+                      <label><span id="fHLabel">Height</span><input id="fH" type="number" /></label>
+                    </div>
+                  </fieldset>
                 </div>
               </details>
               <button id="applyInspectorBtn" class="btn hidden" type="button" hidden>Apply</button>
@@ -1914,7 +2054,7 @@
       </div>
     </main>
   </div>
-  <div id="lightEntityPickerOverlay" class="modal-overlay hidden">
+  <div id="lightEntityPickerOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lightEntityPickerTitle">
     <div class="modal-card light-picker-dialog">
       <div class="section-head">
         <h2 id="lightEntityPickerTitle">Choose Light</h2>
@@ -1943,7 +2083,7 @@
       </div>
     </div>
   </div>
-  <div id="roomImportOverlay" class="modal-overlay hidden">
+  <div id="roomImportOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roomImportTitle">
     <div id="roomImportCard" class="modal-card">
       <div class="section-head">
         <h2 id="roomImportTitle">Import a room</h2>
@@ -1954,7 +2094,7 @@
       <p id="roomImportHint" class="meta">Pick a Home Assistant area. The next step shows its entities by role and a preview of the new page.</p>
       <div id="roomImportStatus" class="meta"></div>
       <div id="roomImportStepRoom">
-        <select id="roomImportSelect"></select>
+        <select id="roomImportSelect" aria-labelledby="roomImportTitle"></select>
       </div>
       <div id="roomImportStepAssign" class="room-import-assign hidden">
         <div id="roomImportRoles" class="room-import-roles"></div>
@@ -1969,7 +2109,7 @@
       </div>
     </div>
   </div>
-  <div id="addTileOverlay" class="modal-overlay hidden">
+  <div id="addTileOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="addTileTitle">
     <div class="modal-card add-tile-dialog">
       <div class="section-head">
         <h2 id="addTileTitle">Add a tile</h2>
@@ -2041,8 +2181,8 @@
     </div>
   </div>
   <datalist id="wifiCountryCodeList">
-    <option value="US"></option>
     <option value="DE"></option>
+    <option value="US"></option>
     <option value="AT"></option>
     <option value="CH"></option>
     <option value="NL"></option>
@@ -2066,6 +2206,16 @@
     <option value="CA"></option>
   </datalist>
   <datalist id="energyEntityOptions"></datalist>
+
+  <dialog id="layoutImageDialog" class="live-view-card layout-image-dialog" aria-labelledby="layoutImageTitle" aria-describedby="layoutImageHint">
+    <div class="live-view-head">
+      <strong id="layoutImageTitle">Layout preview image</strong>
+      <form method="dialog"><button id="layoutImageClose" class="btn small" type="submit" autofocus>Close</button></form>
+    </div>
+    <p id="layoutImageHint" class="live-view-note">Right-click or touch and hold the image, then choose Copy Image.</p>
+    <div class="live-view-body"><img id="layoutImage" alt="Layout preview image" /></div>
+  </dialog>
+
   <script src="/js/config.js"></script>
   <script src="/js/i18n.js"></script>
   <script src="/js/i18n-de.js"></script>
@@ -2074,12 +2224,14 @@
   <script src="/js/ui-basics.js"></script>
   <script src="/js/inspector-hints.js"></script>
   <script src="/js/translations.js"></script>
+  <script src="/js/wifi-ipv4.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/brightness-test.js"></script>
   <script src="/js/update-check.js"></script>
   <script src="/js/entity-search-rules.js"></script>
   <script src="/js/room-air.js"></script>
   <script src="/js/layout-model.js"></script>
+  <script src="/js/vacuum-sources.js"></script>
   <script src="/js/pickers.js"></script>
   <script src="/js/readability.js"></script>
   <script src="/js/bambu-printer.js"></script>
@@ -2091,13 +2243,16 @@
   <script src="/js/tile-previews.js"></script>
   <script src="/js/layout-history.js"></script>
   <script src="/js/widget-actions.js"></script>
+  <script src="/js/page-transfer.js"></script>
   <script src="/js/energy-canvas-preview.js"></script>
   <script src="/js/canvas.js"></script>
+  <script src="/js/device-bars.js"></script>
   <script src="/js/inspector-layout.js"></script>
   <script src="/js/room-import.js"></script>
   <script src="/js/bind.js"></script>
   <script src="/js/theme.js"></script>
   <script src="/js/menus.js"></script>
+  <script src="/js/image-copy.js"></script>
   <script src="/js/lvgl-preview.js"></script>
   <script src="/js/main.js"></script>
 </body>

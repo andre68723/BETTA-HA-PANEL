@@ -87,9 +87,13 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
     responses['__simulator__'] = {key: copy.deepcopy(value) for key, value in fixture.items() if key not in ('pages', 'alerts')}
     # Explicit synthetic integration metadata also makes unbound quote samples searchable.
     quote_ids = {s['entity_id'] for s in fixture['states'] if s.get('platform') == 'easy_stock'}
+    discovery_metadata = {s['entity_id']: s for s in fixture['states']
+                          if 'main_device' in s or 'area_name' in s}
     for entity in responses['/api/entities']['items']:
         if entity['id'] in quote_ids:
             entity['search_flags'] |= 8
+        meta = discovery_metadata.get(entity['id'], {})
+        entity.update({key: meta[key] for key in ('main_device', 'area_name', 'area_id') if key in meta})
     if all_widgets:
         widgets = [w for page in fixture['pages'] for w in page.get('widgets', [])]
         def bindings(kind):
@@ -256,12 +260,17 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                 if url.path == '/api/ha/light_entities':
                     domains = query.get('domain', ['sensor'])[0].split(',')
                     search = query.get('search', [''])[0].lower()
-                    items = [dict(item, entity_id=item['id'], room=item.get('area_name', 'Demo'))
-                             for item in responses['/api/entities']['items']
-                             if (item['domain'] in domains or 'room' in domains or 'any' in domains)
-                             and search in (item['name'] + ' ' + item['id']).lower()]
+                    candidates = [dict(item, entity_id=item['id'], room=item.get('area_name', 'Demo'))
+                                  for item in responses['/api/entities']['items']
+                                  if item['domain'] in domains or 'room' in domains or 'any' in domains]
+                    items = [item for item in candidates if search in ' '.join(
+                        (item['id'], item['name'], item['room'], item.get('main_device', ''))).lower()]
+                    names = {item['name'].strip().lower() for item in items}
+                    matches = {item['id'] for item in items}
+                    context = [item for item in candidates if item['id'] not in matches
+                               and item['name'].strip().lower() in names] if 'room' not in domains else []
                     return self.reply({'items': items, 'status': 'ready', 'pending': False,
-                                       'total': len(items), 'loaded': len(items)})
+                                       'context': context, 'total': len(items), 'loaded': len(items)})
                 value = responses.get(url.path, {'items': []})
                 if url.path == '/api/state' and 'entity_id' in query:
                     value = {'items': [s for s in value['items'] if s['entity_id'] == query['entity_id'][0]]}

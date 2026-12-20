@@ -111,3 +111,12 @@ test("the editor's default chime volume equals the firmware default", () => {
   const { run } = loadEditor();
   assert.equal(run("DEFAULT_SOUND_VOLUME"), firmware);
 });
+
+// css/style-matte.css lays the wide Matte tiles out on its own; the class that switches it on (canvas.js, "matte-wide")
+// must start at the width where the panel switches to the split anatomy (LIGHT_SPLIT_MIN_W in w_light_tile.c).
+test("editor matte-wide threshold equals the light tile split width", () => {
+  const device = Number(fs.readFileSync(path.join(ROOT, "main/ui/widgets/w_light_tile.c"), "utf8").match(/#define LIGHT_SPLIT_MIN_W (\d+)/)?.[1]);
+  const editor = Number(fs.readFileSync(path.join(ROOT, "components/webui/www/js/canvas.js"), "utf8").match(/\.w\) \|\| 0\) >= (\d+)\) box\.classList\.add\("matte-wide"\)/)?.[1]);
+  assert.ok(device > 0 && editor > 0, "both thresholds found");
+  assert.equal(editor, device);
+});

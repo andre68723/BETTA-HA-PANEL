@@ -359,31 +359,6 @@ function entityFriendlyName(entityId) {
   return entity && typeof entity.name === "string" ? entity.name : "";
 }
 
-// A vacuum no longer reports its charge as an attribute (Home Assistant 2026.9): the integration adds a
-// battery sensor next to it. The bulk entity list has no device or area, so the match goes by name: a
-// battery-class sensor whose id or friendly name starts with the vacuum's. Returns "" when none fits.
-function suggestVacuumBatterySensor(vacuumId) {
-  if (typeof vacuumId !== "string" || !vacuumId.startsWith("vacuum.")) return "";
-  const stem = vacuumId.slice("vacuum.".length).toLowerCase();
-  const name = entityFriendlyName(vacuumId).trim().toLowerCase();
-  let best = "";
-  let bestScore = 0;
-  for (const entity of listEntitiesByDomain("sensor")) {
-    if (entity.device_class !== "battery") continue;
-    const object = entity.id.slice("sensor.".length).toLowerCase();
-    const label = String(entity.name || "").trim().toLowerCase();
-    let score = 0;
-    if (stem && object.startsWith(stem)) score = 3;
-    else if (name && label.startsWith(name)) score = 2;
-    else if (stem && object.includes(stem)) score = 1;
-    if (score > bestScore || (score === bestScore && score > 0 && entity.id.length < best.length)) {
-      best = entity.id;
-      bestScore = score;
-    }
-  }
-  return best;
-}
-
 function strictEntitySourceType(type) {
   return type in ENTITY_SEARCH_PRIMARY;
 }
@@ -538,7 +513,7 @@ function sanitizeIdPart(value) {
   return normalized || "item";
 }
 
-function createWidgetIdForPage(page, type) {
+function createWidgetIdForPage(page, type, taken = []) {
   const pagePart = sanitizeIdPart(page?.id || page?.title || "page");
   const typePart = sanitizeIdPart(type || "widget");
   const allWidgets = editor.layout?.pages?.flatMap((p) => (Array.isArray(p.widgets) ? p.widgets : [])) || [];
@@ -547,7 +522,7 @@ function createWidgetIdForPage(page, type) {
   while (true) {
     const suffix = `_${i}`;
     const candidate = `${`${pagePart}_${typePart}`.slice(0, 31 - suffix.length)}${suffix}`;
-    if (!allWidgets.some((widget) => widget?.id === candidate)) {
+    if (!allWidgets.some((widget) => widget?.id === candidate) && !taken.includes(candidate)) {
       return candidate;
     }
     i += 1;
@@ -562,11 +537,15 @@ async function apiGet(path) {
 
 function setEntityOptionsList(target, entities) {
   target.innerHTML = "";
-  for (const entity of entities) {
-    if (!entity || typeof entity.id !== "string" || !entity.id.length) continue;
+  const options = entities.filter(entity => typeof entity?.id === "string" && entity.id.length);
+  const details = entityPickerDuplicateDetails(options);
+  for (const entity of options) {
     const option = document.createElement("option");
     option.value = entity.id;
-    option.label = `${entity.id} (${entity.name || entity.id})`;
+    const name = entity.name || entity.id;
+    const context = details.get(entity.id);
+    option.label = context && context !== entity.id
+      ? `${name} · ${context}` : `${entity.id} (${name})`;
     target.appendChild(option);
   }
 }
@@ -643,10 +622,12 @@ function fillVacuumModeSelect(options, current) {
   select.value = wanted || "";
 }
 
+let vacuumModeOptionsRequest = 0;
 async function loadVacuumModeOptions(entityId) {
+  const widget = selectedWidget();
   const select = el.fVacuumDefaultMode;
-  if (!select) return;
-  const current = selectedWidget()?.default_mode || select.value || "";
+  if (!select || widget?.type !== "vacuum_tile") return;
+  const request = ++vacuumModeOptionsRequest;
   const id = String(entityId || "").trim();
   let options = [];
   if (id.startsWith("select.")) {
@@ -656,7 +637,10 @@ async function loadVacuumModeOptions(entityId) {
       options = Array.isArray(attrs.options) ? attrs.options.map(String) : [];
     } catch (_) { /* keep the empty list */ }
   }
-  fillVacuumModeSelect(options, current);
+  if (request === vacuumModeOptionsRequest && selectedWidget() === widget &&
+      String(widget.tertiary_entity_id || "") === id && el.fTertiaryEntity?.value.trim() === id) {
+    fillVacuumModeSelect(options, widget.default_mode || "");
+  }
 }
 
 async function fetchEntitySuggestions(domain, search, limit) {
@@ -850,14 +834,18 @@ async function openInspectorEntityPicker(targetKey, options = {}) {
     target.allowedEntityIds = (currentPrinter ? [currentPrinter] : bambuPrinters).map(printer => printer.entities?.[binding]).filter(Boolean);
     target.restrictionHint = "entity_picker.filter_printer_role";
   }
+  const widgetId = selectedWidget()?.id;
+  target.resolveAfterRemoval = () => selectedWidget()?.id === widgetId ? inspectorEntityPickerTarget(targetKey) : null;
   openLightEntityPicker(`inspector_${targetKey}`, {
     inspectorTarget: target,
     configOverride: { ...entityPickerConfigForDomain(target.domain, target.titleKey, target.titleFallback),
       allowedDomains: target.allowedDomains, allowedEntityIds: target.allowedEntityIds,
       excludedEntityIds: target.excludedEntityIds, restrictionHint: target.restrictionHint },
     initialSearch: target.initialSearch || (target.append ? "" : entitySiblingSearch(target.input?.value.trim())),
+    searchFromBinding: !target.initialSearch && !target.append,
     resetSearch: true, selectSearch: true,
   });
+  vacuumDiscoverPickerSources(target);
 }
 
 function assignInspectorEntity(target, id) {
@@ -1216,6 +1204,12 @@ async function refreshStates() {
           editor.stateMeta.set(item.entity_id, {
             ...entitySearchAttributeMetadata(item.state, attrs),
             device_class: attrs.device_class || "",
+            friendly_name: typeof attrs.friendly_name === "string" ? attrs.friendly_name : "",
+            sonos_alarm: Number(attrs.alarm_id) > 0 && typeof attrs.recurrence === "string" &&
+              typeof attrs.include_linked_zones === "boolean",
+            sonos_alarm_time: typeof attrs.time === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(attrs.time)
+              ? attrs.time.slice(0, 5) : "",
+            sonos_alarm_grouped: attrs.include_linked_zones === true,
             unit: attrs.unit_of_measurement || "",
             state_class: attrs.state_class || "",
             has_price_series: !!attrs.pf || (Array.isArray(attrs.data) && attrs.data.length > 1 &&
@@ -1243,6 +1237,7 @@ async function refreshStates() {
     }
     renderCanvas();
     refreshEntitySourceWarning();
+    refreshSonosAlarmOptions();
   } catch (_) {
     // Keep previous preview values.
   }

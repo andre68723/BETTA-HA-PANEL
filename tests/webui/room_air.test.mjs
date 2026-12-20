@@ -91,3 +91,11 @@ test("Inspector row names drop the shared device prefix even when an outdoor wea
   assert.deepEqual(names(["sensor.a_rh", "sensor.a_t", "sensor.a_co2", "weather.home", "weather.home"]),
     ["Luftfeuchtigkeit", "Temperatur", "Kohlendioxid", "Heidelberg_Wetter", "Heidelberg_Wetter"]);
 });
+
+test("Room air may be 150 px high, 220 px with a device rating or window row", () => {
+  const { fn } = loadEditor();
+  const minH = (extra) => fn("widgetSizeLimits")(fn("widgetSizeType")({ type: "air_quality_tile", ...extra })).minH;
+  assert.equal(minH({ temperature_entity_id: "sensor.t", outdoor_temperature_entity_id: "weather.demo" }), 150);
+  assert.equal(minH({ window_entity_id: "binary_sensor.window" }), 220);
+  assert.equal(minH({ native_rating_entity_id: "sensor.rating" }), 220);
+});

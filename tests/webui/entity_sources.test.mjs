@@ -66,9 +66,52 @@ test("remote picker normalization and merging retain source metadata", () => {
   const normalized = fn("normalizeEntityPickerItems")([{ ...counter, has_price_series: false }], "sensor");
   run("renderEntityOptions=()=>{}");
   assert.equal(normalized[0].state_class, "total_increasing"); assert.equal(normalized[0].unit, "kWh");
-  fn("mergeEntityPickerItemsIntoEntities")(normalized, "sensor");
+  fn("mergeEntityPickerItemsIntoEntities")(normalized);
   assert.equal(run("editor.entities[0].state_class"), "total_increasing");
   assert.equal(fn("widgetEntitySourceMatches")(normalized[0], "energy_timeline"), true);
+});
+
+test("the picker disambiguates eligible namesakes before hiding search context", () => {
+  const { fn, run } = loadEditor();
+  run(`
+    const buttons = [];
+    document.createElement = tag => {
+      const el = { classList: { toggle() {} }, appendChild() {}, children: {} };
+      el.querySelector = selector => el.children[selector] ||= { classList: el.classList };
+      if (tag === "button") buttons.push(el);
+      return el;
+    };
+    el.lightEntityPickerRooms = { innerHTML: "", appendChild() {} };
+    el.lightEntityPickerStatus = { textContent: "" };
+    renderEntityOptions = () => {};
+    editor.lightPicker.search = "Coffee station";
+    editor.lightPicker.configOverride = { domain: "any", allowedDomains: ["switch"] };
+  `);
+  const items = [
+    { id: "switch.matter_top", name: "Top", main_device: "Coffee station", room: "Kitchen" },
+    { id: "switch.zha_channel", name: "Kanal 1" },
+    { id: "switch.extra", name: "Status", main_device: "Coffee station", room: "Kitchen" },
+    { id: "switch.homekit_channel", name: "Channel 2", room: "Garage" },
+  ];
+  const context = [
+    { id: "switch.homekit_top", name: " top ", main_device: "Power strip", room: "Office" },
+    { id: "switch.zha_channel_alt", name: "Kanal 1" },
+    { id: "light.status", name: "Status", main_device: "Bridge", room: "Office" },
+    { id: "switch.homekit_channel_alt", name: "Channel 2", room: "Garage" },
+  ];
+  fn("renderLightEntityPicker")({ status: "ready", items, context });
+  const rendered = () => Object.fromEntries(Array.from(run("buttons"), button =>
+    [button.title, [button.children.strong.textContent, button.children.span.textContent]]));
+  const expected = {
+    "switch.matter_top": ["Top", "Coffee station · Kitchen"],
+    "switch.zha_channel": ["Kanal 1", "switch.zha_channel"],
+    "switch.extra": ["Status", "switch.extra"],
+    "switch.homekit_channel": ["Channel 2", "Garage · switch.homekit_channel"],
+  };
+  assert.deepEqual(rendered(), expected);
+  run("buttons.length = 0");
+  fn("renderLightEntityPicker")();
+  assert.deepEqual(rendered(), expected, "rerender retains the original option set");
 });
 
 test("the actual empty search popup still explains its source filter in both languages", () => {

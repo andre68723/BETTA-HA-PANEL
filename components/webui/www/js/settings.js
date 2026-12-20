@@ -80,11 +80,13 @@ function showProvisioningStage(stage, settings) {
   if (el.bootErrorPage) el.bootErrorPage.classList.add("hidden");
   setProvisioningVisible(true);
 
+  renderStaticIpv4Form("provisioningStaticIpv4", wifi.static_ipv4);
   if (el.provWifiSsid) {
     el.provWifiSsid.value = wifi.ssid || "";
   }
   if (el.provWifiCountryCode) {
-    el.provWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "US";
+    // A configured panel keeps its country; a new one starts with the browser's region.
+    el.provWifiCountryCode.value = (wifi.configured && normalizeCountryCode(wifi.country_code)) || browserCountryCode();
   }
   if (el.provWifiPassword) {
     el.provWifiPassword.value = "";
@@ -118,7 +120,7 @@ function showProvisioningStage(stage, settings) {
   setProvisioningInfo(
     stage,
     stage === "wifi"
-      ? t("provision.wifi.hint", {}, "Save reboots the panel. After reboot, HA provisioning is shown.")
+      ? t("provision.wifi.hint")
       : t("provision.ha.hint", {}, "Save reboots the panel. After reboot, the editor is unlocked.")
   );
   return true;
@@ -283,6 +285,10 @@ function setActiveSettingsSection(sectionId) {
   if (editor.activePane === "settings" && el.canvasTitle) {
     el.canvasTitle.textContent = t(item.labelKey);
   }
+  if (item.sectionId === "settingsTopbarSection" && editor.activePane === "settings" &&
+      el.settingsSonosAlarmVisible?.checked && sonosAlarmDiscovery.status === "idle") {
+    void discoverSonosAlarmOptions();
+  }
   rememberEditorLocation();
 }
 
@@ -316,6 +322,8 @@ function setActivePane(pane) {
   }
   el.layoutTabBtn.classList.toggle("active", showLayout);
   el.settingsTabBtn.classList.toggle("active", !showLayout);
+  el.layoutTabBtn.setAttribute("aria-selected", String(showLayout));
+  el.settingsTabBtn.setAttribute("aria-selected", String(!showLayout));
   if (showLayout) {
     clearOtaStatusPoll();
     renderCanvas();
@@ -496,6 +504,105 @@ function topbarLeftSlotsFromForm() {
   return slots.map((slot, i) => (slot !== "" && slots.slice(0, i).includes(slot) ? "" : slot));
 }
 
+function readSonosAlarmSettings() {
+  return {
+    sonos_alarm_visible: el.settingsSonosAlarmVisible?.checked === true,
+    sonos_alarm_wake: el.settingsSonosAlarmWake?.checked === true,
+    sonos_alarm_entity: el.settingsSonosAlarmEntity?.value || null,
+    sonos_alarm_player: el.settingsSonosAlarmPlayer?.value || null,
+  };
+}
+
+const sonosAlarmDiscovery = { items: [], status: "idle" };
+
+async function discoverSonosAlarmOptions() {
+  if (sonosAlarmDiscovery.status === "searching") return;
+  sonosAlarmDiscovery.status = "searching";
+  refreshSonosAlarmOptions();
+  try {
+    for (let poll = 0; poll < 30; poll++) {
+      const result = await apiGet("/api/ha/light_entities?domain=sonos_alarm" + (poll === 0 ? "&refresh=1" : ""));
+      if (result.domain !== "sonos_alarm" || result.status === "disconnected") break;
+      if (result.status === "ready") {
+        sonosAlarmDiscovery.items = Array.isArray(result.items) ? result.items : [];
+        sonosAlarmDiscovery.status = "ready";
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  } catch (_) {
+    // The status below leaves the refresh button available.
+  } finally {
+    if (sonosAlarmDiscovery.status === "searching") sonosAlarmDiscovery.status = "failed";
+    refreshSonosAlarmOptions();
+  }
+}
+
+function refreshSonosAlarmOptions(entity = el.settingsSonosAlarmEntity?.value, player = el.settingsSonosAlarmPlayer?.value) {
+  if (!el.settingsSonosAlarmFields) return;
+  for (const node of document.querySelectorAll("#settingsSonosAlarm [data-i18n]")) {
+    node.textContent = t(node.dataset.i18n);
+  }
+  el.settingsSonosAlarmFields.hidden = !el.settingsSonosAlarmVisible.checked;
+
+  const items = sonosAlarmDiscovery.items.filter(item => typeof item?.id === "string" && item.device_id);
+  const alarms = items.filter(item => item.id.startsWith("switch."));
+  const selectedAlarm = alarms.find(item => item.id === entity);
+  const players = items.filter(item => item.id.startsWith("media_player.") && item.device_id === selectedAlarm?.device_id);
+  if (selectedAlarm && !players.some(item => item.id === player)) {
+    player = players.length === 1 ? players[0].id : "";
+  }
+  for (const [select, entries, value] of [
+    [el.settingsSonosAlarmEntity, alarms, entity],
+    [el.settingsSonosAlarmPlayer, players, player],
+  ]) {
+    const choices = entries.map(item => [item.id, item.name || item.id]);
+    if (value && !choices.some(([id]) => id === value)) choices.push([value, value]);
+    choices.sort((a, b) => a[1].localeCompare(b[1]));
+    select.replaceChildren(...[["", t("settings.sonos_alarm.select")], ...choices].map(([id, name]) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = name;
+      return option;
+    }));
+    select.value = value || "";
+  }
+
+  const playerInfo = el.settingsSonosAlarmPlayerInfo;
+  const needsPlayerChoice = players.length > 1;
+  if (el.settingsSonosAlarmPlayerChoice) el.settingsSonosAlarmPlayerChoice.hidden = !needsPlayerChoice;
+  if (playerInfo) {
+    playerInfo.hidden = !entity || !player || needsPlayerChoice;
+    playerInfo.textContent = playerInfo.hidden ? "" :
+      t("settings.sonos_alarm.player_info", { name: players[0]?.name || player });
+  }
+
+  const discovery = sonosAlarmDiscovery.status;
+  if (el.settingsSonosAlarmSearch) el.settingsSonosAlarmSearch.disabled = discovery === "searching";
+  const status = el.settingsSonosAlarmStatus;
+  status.textContent = "";
+  if (!el.settingsSonosAlarmVisible.checked) return;
+  if (discovery === "searching" || discovery === "failed") {
+    status.textContent = t(`settings.sonos_alarm.${discovery}`);
+  } else if (discovery === "ready" && !alarms.length) {
+    status.textContent = t("settings.sonos_alarm.empty");
+  } else if (!entity) {
+    status.textContent = t("settings.sonos_alarm.choose_alarm");
+  } else if (!player) {
+    status.textContent = t(needsPlayerChoice ? "settings.sonos_alarm.required" : "settings.sonos_alarm.no_player");
+  } else {
+    const alarm = editor.stateMeta.get(entity);
+    const state = editor.states.get(entity);
+    if (alarm?.sonos_alarm && (state === "on" || state === "off")) {
+      status.textContent = alarm.sonos_alarm_grouped ? t("settings.sonos_alarm.grouped") :
+        [t(state === "on" ? "settings.sonos_alarm.on" : "settings.sonos_alarm.off"),
+          alarm.sonos_alarm_time].filter(Boolean).join(" · ");
+    } else if (!selectedAlarm) {
+      status.textContent = t("settings.sonos_alarm.unavailable");
+    }
+  }
+}
+
 function deriveTopbarSettings(settings) {
   const topbar = settings.topbar || {};
   const slots = Array.isArray(topbar.left_slots) ? topbar.left_slots : [];
@@ -534,9 +641,10 @@ function renderSettings() {
   const scanSupported = wifi.scan_supported !== false;
   editor.wifiScanSupported = scanSupported;
 
+  renderStaticIpv4Form("settingsStaticIpv4", wifi.static_ipv4);
   el.settingsWifiSsid.value = wifi.ssid || "";
   if (el.settingsWifiCountryCode) {
-    el.settingsWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "US";
+    el.settingsWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "DE";
   }
   if (el.settingsWifiBssid) {
     el.settingsWifiBssid.value = normalizeBssid(wifi.bssid || "");
@@ -593,6 +701,11 @@ function renderSettings() {
     el.settingsTopbarWeatherEntity.value = topbar.weatherEntity;
   }
   if (el.settingsTopbarStockEntity) el.settingsTopbarStockEntity.value = topbar.stockEntity;
+  if (el.settingsSonosAlarmVisible) {
+    el.settingsSonosAlarmVisible.checked = editor.settings.topbar?.sonos_alarm_visible === true;
+    el.settingsSonosAlarmWake.checked = editor.settings.topbar?.sonos_alarm_wake !== false;
+    refreshSonosAlarmOptions(editor.settings.topbar?.sonos_alarm_entity || "", editor.settings.topbar?.sonos_alarm_player || "");
+  }
   setPercentSlider(
     el.settingsHardwareActiveBrightness,
     el.settingsHardwareActiveBrightnessValue,
@@ -679,10 +792,11 @@ function renderSettings() {
     `${t("settings.info.configured")}: ${wifi.configured ? t("common.yes") : t("common.no")}`,
     `${t("settings.info.connected")}: ${wifi.connected ? t("common.yes") : t("common.no")}`,
     `${t("settings.info.password_stored")}: ${wifi.password_set ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.country")}: ${normalizeCountryCode(wifi.country_code) || "US"}`,
+    `${t("settings.info.country")}: ${normalizeCountryCode(wifi.country_code) || "DE"}`,
     `${t("settings.info.rssi")}: ${connectedRssiText}`,
     `${t("settings.info.connected_bssid")}: ${connectedBssid || "n/a"}`,
     `${t("settings.info.channel")}: ${connectedChannel}`,
+    ...(wifi.ipv4_address ? [t("wifi.ipv4.current", { ip: wifi.ipv4_address })] : []),
   ].join(" | ");
 
   el.settingsHaInfo.textContent = [
@@ -784,9 +898,6 @@ function renderWifiScanResults(items, scope = "settings") {
     const authmodeText = (typeof net.authmode === "string" && net.authmode.length) ? net.authmode : "unknown";
     const channelText = Number.isFinite(Number(net.channel)) ? `ch ${Math.round(Number(net.channel))}` : "ch ?";
     const details = [rssiText, authmodeText, channelText];
-    if (bssid) {
-      details.push(bssid);
-    }
     if (net.connected === true) {
       details.push(t("wifi.scan.connected_tag", {}, "connected"));
     }
@@ -794,7 +905,6 @@ function renderWifiScanResults(items, scope = "settings") {
     const option = document.createElement("option");
     option.value = bssid || `${net.ssid}#${idx}`;
     option.dataset.ssid = net.ssid;
-    option.dataset.bssid = bssid;
     option.textContent = `${net.ssid} (${details.join(", ")})`;
     select.appendChild(option);
 
@@ -830,7 +940,8 @@ async function scanWifiNetworks(scope = "settings") {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch("/api/wifi/scan", {
+    const country = normalizeCountryCode(ui.countryInput?.value);
+    const response = await fetch(country ? `/api/wifi/scan?country=${country}` : "/api/wifi/scan", {
       cache: "no-store",
       signal: controller.signal,
     });
@@ -1614,6 +1725,10 @@ function settingsForBackup(s) {
       left_slots: s.topbar?.left_slots || ["date", ""],
       weather_entity_id: s.topbar?.weather_entity_id || null,
       stock_entity_id: s.topbar?.stock_entity_id || null,
+      sonos_alarm_visible: s.topbar?.sonos_alarm_visible === true,
+      sonos_alarm_wake: s.topbar?.sonos_alarm_wake !== false,
+      sonos_alarm_entity: s.topbar?.sonos_alarm_entity || null,
+      sonos_alarm_player: s.topbar?.sonos_alarm_player || null,
     },
     hardware: { ...(s.hardware || {}) },
     time: { ntp_server: s.time?.ntp_server || "", timezone: s.time?.timezone || "" },
@@ -1874,7 +1989,7 @@ async function putSettings(payload) {
 // differs from what the panel has stored, and leaving the editor asks first, like unsaved layout edits.
 function settingsSaveFields() {
   return [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid,
-    el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
+    ...staticIpv4SaveFields(), el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
     el.settingsMqttPort, el.settingsMqttTls, el.settingsMqttUsername, el.settingsMqttPassword,
     el.settingsMqttTopicPrefix, el.settingsMqttDeviceName, el.settingsDeviceRoom, el.settingsNtpServer].filter(Boolean);
 }
@@ -2134,7 +2249,7 @@ function pushHardwareLive() {
 // Language, appearance, time zone and the top bar also apply without a reboot: the panel
 // rebuilds its pages when they change.
 let uiLiveTimer = null;
-function pushUiLive() {
+function pushUiLive(extraTopbar = {}) {
   clearTimeout(uiLiveTimer);
   uiLiveTimer = setTimeout(async () => {
     const leftSlots = topbarLeftSlotsFromForm();
@@ -2147,7 +2262,7 @@ function pushUiLive() {
         text_step: el.settingsUiTextStep ? normalizeTextStep(el.settingsUiTextStep.value) : 0,
       },
       time: { timezone: el.settingsTimezone?.value.trim() || "" },
-      topbar: { left_slots: leftSlots, weather_entity_id: weatherEntity || null, stock_entity_id: stockEntity || null },
+      topbar: { left_slots: leftSlots, weather_entity_id: weatherEntity || null, stock_entity_id: stockEntity || null, ...extraTopbar },
       reboot: false,
     };
     if (!payload.time.timezone) delete payload.time;
@@ -2160,9 +2275,20 @@ function pushUiLive() {
 }
 
 function bindHardwareLive() {
+  el.settingsSonosAlarmVisible?.addEventListener("change", () => {
+    refreshSonosAlarmOptions();
+    if (el.settingsSonosAlarmVisible.checked && sonosAlarmDiscovery.status === "idle") {
+      void discoverSonosAlarmOptions();
+    }
+  });
+  el.settingsSonosAlarmEntity?.addEventListener("change", () => {
+    refreshSonosAlarmOptions(el.settingsSonosAlarmEntity.value, "");
+  });
+  el.settingsSonosAlarmPlayer?.addEventListener("change", () => refreshSonosAlarmOptions());
+  el.settingsSonosAlarmSearch?.addEventListener("click", () => void discoverSonosAlarmOptions());
   for (const input of [el.settingsUiStyle, el.settingsUiTextStep, el.settingsLanguage, el.settingsTimezone, el.settingsTopbarSlot1,
     el.settingsTopbarSlot2, el.settingsTopbarSlot3, el.settingsTopbarWeatherEntity, el.settingsTopbarStockEntity]) {
-    if (input) input.addEventListener("change", pushUiLive);
+    if (input) input.addEventListener("change", () => pushUiLive());
   }
   if (el.settingsUiTextStep) el.settingsUiTextStep.addEventListener("change", () => {
     updateTextStepInfo();
@@ -2276,7 +2402,12 @@ function resetTopbarDefaults() {
   if (el.settingsTopbarSlot3) el.settingsTopbarSlot3.value = "";
   if (el.settingsTopbarWeatherEntity) el.settingsTopbarWeatherEntity.value = "";
   if (el.settingsTopbarStockEntity) el.settingsTopbarStockEntity.value = "";
-  pushUiLive();
+  if (el.settingsSonosAlarmVisible) {
+    el.settingsSonosAlarmVisible.checked = false;
+    el.settingsSonosAlarmWake.checked = true;
+    refreshSonosAlarmOptions("", "");
+  }
+  pushUiLive(readSonosAlarmSettings());
   setStatus(t("settings.reset.done"));
 }
 
@@ -2294,11 +2425,17 @@ async function saveWifiProvisioning() {
     return;
   }
 
+  const staticIpv4 = readStaticIpv4Form("provisioningStaticIpv4");
+  if (staticIpv4 === undefined) {
+    setProvisioningInfo("wifi", t("wifi.ipv4.invalid"), true);
+    return;
+  }
   const payload = {
     wifi: {
       ssid,
       country_code: countryCode,
       bssid: null,
+      static_ipv4: staticIpv4,
     },
     reboot: true,
   };
@@ -2310,8 +2447,10 @@ async function saveWifiProvisioning() {
   }
 
   setProvisioningInfo("wifi", t("provision.saving_reboot"));
-  await putSettings(payload);
-  setProvisioningInfo("wifi", t("provision.saved_reboot"));
+  const result = await putSettings(payload);
+  setProvisioningInfo("wifi", result.confirm_ipv4_at
+    ? staticIpv4RebootMessage(result.confirm_ipv4_at)
+    : t("provision.saved_reboot"));
 }
 
 async function saveHaProvisioning() {
@@ -2350,6 +2489,15 @@ async function saveSettings() {
   const wifiCountryCode = normalizeCountryCode(el.settingsWifiCountryCode?.value) || "";
   const wifiBssidRaw = el.settingsWifiBssid?.value || "";
   const wifiBssid = normalizeBssid(wifiBssidRaw);
+  const staticIpv4 = readStaticIpv4Form("settingsStaticIpv4");
+  if (staticIpv4 === undefined) {
+    setStatus(t("wifi.ipv4.invalid"), true);
+    return;
+  }
+  if (staticIpv4 && !wifiSsid) {
+    setStatus(t("provision.wifi.required_ssid"), true);
+    return;
+  }
   const haUrl = el.settingsHaUrl.value.trim();
   const haToken = el.settingsHaToken.value.trim();
   const haRestEnabled = Boolean(el.settingsHaRestEnabled?.checked);
@@ -2364,6 +2512,11 @@ async function saveSettings() {
   const topbarLeftSlots = topbarLeftSlotsFromForm();
   const weatherEntity = el.settingsTopbarWeatherEntity?.value.trim() || "";
   const stockEntity = el.settingsTopbarStockEntity?.value.trim() || "";
+  const sonosAlarm = readSonosAlarmSettings();
+  if (sonosAlarm.sonos_alarm_visible && (!sonosAlarm.sonos_alarm_entity || !sonosAlarm.sonos_alarm_player)) {
+    setStatus(t("settings.sonos_alarm.required"), true);
+    return;
+  }
   const hardwareActiveBrightness = clamp(Number(el.settingsHardwareActiveBrightness?.value || 100), 1, 100);
   const hardwareDimBrightness = clamp(Number(el.settingsHardwareDimBrightness?.value || 50), 1, 100);
   const hardwareNightBrightness = clamp(Number(el.settingsHardwareNightBrightness?.value ?? 1), 0, 100);
@@ -2400,6 +2553,7 @@ async function saveSettings() {
       ssid: wifiSsid,
       country_code: wifiCountryCode,
       bssid: wifiBssid || null,
+      static_ipv4: staticIpv4,
     },
     ha: {
       ws_url: haUrl,
@@ -2421,6 +2575,7 @@ async function saveSettings() {
       left_slots: topbarLeftSlots,
       weather_entity_id: weatherEntity || null,
       stock_entity_id: stockEntity || null,
+      ...sonosAlarm,
     },
     hardware: {
       active_brightness: hardwareActiveBrightness,
@@ -2461,5 +2616,7 @@ async function saveSettings() {
   setStatus(t("status.saving_settings"));
   const result = await putSettings(payload);
   resetSettingsDirty();
-  setStatus(t(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
+  setStatus(result.confirm_ipv4_at
+    ? staticIpv4RebootMessage(result.confirm_ipv4_at)
+    : t(result.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
 }

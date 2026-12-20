@@ -287,11 +287,6 @@
     if(widget?.type==='room_tile'&&roomEntities)roomEntities.rows=Math.max(2,Math.min(7,roomEntities.value.split('\n').length));
     propertyTab.querySelector('span').textContent=lang('Eigenschaften','Properties');
     positionTab.querySelector('span').textContent=lang('Position & Größe','Position & size');
-    for(const [input,de,en] of [[el.fX,'Links · px','Left · px'],[el.fY,'Oben · px','Top · px'],[el.fW,'Breite · px','Width · px'],[el.fH,'Höhe · px','Height · px']]){
-      const label=input.closest('label');let caption=label.querySelector('span');
-      if(!caption){caption=element('span','');label.firstChild.replaceWith(caption);}
-      caption.textContent=lang(de,en);
-    }
     inspectorTabs.setAttribute('aria-label',lang('Widget bearbeiten','Edit widget'));
     for(const [tab,active] of [[propertyTab,inspectorTab==='properties'],[positionTab,inspectorTab==='position']]){
       tab.classList.toggle('active',active);tab.setAttribute('aria-selected',active);tab.tabIndex=active?0:-1;

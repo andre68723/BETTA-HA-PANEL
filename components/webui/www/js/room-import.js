@@ -289,7 +289,8 @@ function roomImportLayout() {
 // hint on the canvas passes it.
 async function openRoomImportPicker(options = {}) {
   if (!el.roomImportOverlay) return;
-  el.roomImportOverlay.classList.remove("hidden");
+  modalOpen(el.roomImportOverlay, closeRoomImportPicker);
+  el.roomImportSelect?.focus();
   roomImport = { rooms: [], roomName: "", area: null, roles: [], targetPageId: options.targetPageId || null };
   roomImportShowStep("room");
   if (el.roomImportSelect) el.roomImportSelect.innerHTML = "";
@@ -334,7 +335,7 @@ async function fetchRoomAreas() {
 }
 
 function closeRoomImportPicker() {
-  if (el.roomImportOverlay) el.roomImportOverlay.classList.add("hidden");
+  modalClose(el.roomImportOverlay);
   roomImport = null;
 }
 

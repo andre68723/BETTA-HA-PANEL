@@ -35,4 +35,23 @@
 
 @media (pointer: coarse) {
   .widget-action-item { min-height: 44px; }
+  /* Row actions, sidebar buttons and the toolbar selects stay at least 44 px on touch screens. */
+  #pagesList .row-actions,
+  #widgetsList .row-actions { gap: 4px; }
+  #pagesList .row-icon-btn,
+  #widgetsList .row-icon-btn,
+  #pagesList .row-delete-btn,
+  #widgetsList .row-delete-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: auto;
+    height: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn.small,
+  .collapse-toggle,
+  #pageIconSelect,
+  #settingsUiTextStep { min-height: 44px; min-width: 44px; }
 }
