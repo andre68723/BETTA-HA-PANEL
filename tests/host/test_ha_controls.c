@@ -18,15 +18,22 @@ static void registry(void)
         "{\"id\":\"override\",\"parent_device_id\":\"parent\",\"area_id\":\"kitchen\"},"
         "{\"id\":\"orphan\",\"parent_device_id\":\"missing\"},"
         "{\"id\":\"cycle1\",\"parent_device_id\":\"cycle2\"},"
-        "{\"id\":\"cycle2\",\"parent_device_id\":\"cycle1\"}]");
-    ha_registry_device_t devices[6];
-    for (int i = 0; i < 6; i++) CHECK(ha_registry_device_parse(cJSON_GetArrayItem(list, i), &devices[i]));
+        "{\"id\":\"cycle2\",\"parent_device_id\":\"cycle1\"},"
+        "{\"id\":\"legacy\",\"via_device_id\":\"parent\",\"name\":\"Legacy switch\"}]");
+    ha_registry_device_t devices[7];
+    for (int i = 0; i < 7; i++) CHECK(ha_registry_device_parse(cJSON_GetArrayItem(list, i), &devices[i]));
     CHECK(strcmp(devices[1].name, "My hub") == 0);
     CHECK(strcmp(ha_registry_device_area(devices, 6, "child"), "office") == 0);
     CHECK(strcmp(ha_registry_device_area(devices, 6, "override"), "kitchen") == 0);
     CHECK(strcmp(ha_registry_device_area(devices, 6, "orphan"), "") == 0);
     CHECK(strcmp(ha_registry_device_area(devices, 6, "cycle1"), "") == 0);
     CHECK(strcmp(ha_registry_device_area(NULL, 0, "child"), "") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(devices, 7, "child"), "My hub") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(devices, 7, "override"), "My hub") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(devices, 7, "orphan"), "") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(devices, 7, "cycle1"), "") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(devices, 7, "legacy"), "Legacy switch") == 0);
+    CHECK(strcmp(ha_registry_main_device_name(NULL, 0, "child"), "") == 0);
     const struct { const char *json; bool display; const char *expected; } cases[] = {
         {"{\"en\":\"Power\",\"hn\":true}", true, "Socket Power"},
         {"{\"en\":\"\",\"hn\":true}", true, "Socket"},
@@ -107,9 +114,32 @@ static void options(void)
     cJSON_Delete(src);
 }
 
+static void vacuum_sources(void)
+{
+    const struct { const char *id, *json, *device_class; ha_vacuum_source_role_t role; } cases[] = {
+        {"image.erdgeschoss", "{\"translation_key\":\"map\"}", "", HA_VACUUM_SOURCE_MAP},
+        {"camera.livestream", "{\"translation_key\":\"map\"}", "", HA_VACUUM_SOURCE_NONE},
+        {"image.livestream", "{\"translation_key\":\"live_view\"}", "", HA_VACUUM_SOURCE_NONE},
+        {"select.programme", "{\"translation_key\":\"cleaning_mode\"}", "", HA_VACUUM_SOURCE_MODE},
+        {"select.matter", "{\"translation_key\":\"clean_mode\"}", "", HA_VACUUM_SOURCE_MODE},
+        {"select.ancien", "{\"translation_key\":\"mop_mode\"}", "", HA_VACUUM_SOURCE_NONE},
+        {"select.etage", "{\"translation_key\":\"selected_map\"}", "", HA_VACUUM_SOURCE_NONE},
+        {"select.poubelle", "{\"translation_key\":\"dust_collection_mode\"}", "", HA_VACUUM_SOURCE_NONE},
+        {"select.cleaning_mode", "{}", "", HA_VACUUM_SOURCE_NONE},
+        {"sensor.charge", "{}", "battery", HA_VACUUM_SOURCE_BATTERY},
+        {"sensor.hidden", "{\"hidden_by\":\"user\"}", "battery", HA_VACUUM_SOURCE_NONE},
+        {"image.hidden", "{\"disabled_by\":\"integration\",\"translation_key\":\"map\"}", "", HA_VACUUM_SOURCE_NONE},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cJSON *entry = cJSON_Parse(cases[i].json);
+        CHECK(entry && ha_registry_vacuum_source(entry, cases[i].id, cases[i].device_class) == cases[i].role);
+        cJSON_Delete(entry);
+    }
+}
+
 int main(void)
 {
-    registry(); options();
+    registry(); options(); vacuum_sources();
     printf("HA controls: %u checks passed\n", checks);
     return 0;
 }

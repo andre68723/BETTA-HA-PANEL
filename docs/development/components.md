@@ -38,7 +38,8 @@ files, rebuild the affected camera variants and check each camera on its panel (
 `ambient_cam: luma ...` log line). Tab5 awaits its first device test.
 
 All camera variants use `esp_video` 2.6.0, `esp_cam_sensor` 2.7.0, `esp_ipa` 2.5.0 and `esp_h264` 1.4.1. The Tab5 board support
-package `m5stack_tab5` 1.3.3 asks for `esp_video ~2.6` itself (1.3.2 asked for `~2.0` and was copied locally).
+package `m5stack_tab5` 1.3.4 requires `esp_video ~2.6`. The camera variants resolve
+`usb_host_uvc` 2.6.1 through `esp_video`.
 The prebuilt `libesp_ipa.a` of esp_ipa 2.3.0 to 2.4.x contains RISC-V Zba/Zbb instructions (`sh2add`, ...; `objdump` counts
 0 up to 2.2.0, 163 in 2.3.0, 193 in 2.4.0) that P4 rev v1.x silicon does not execute (illegal instruction in
 `create_ipa_array`). esp_ipa 2.5.0 adds `libesp_ipa_p4_less_v3.a` (0 such instructions for ESP-IDF 5.5 and 6.0+, also the
@@ -52,10 +53,11 @@ failed on Tab5). Ambient sensing only needs luma.
 
 ## Shared LVGL adapter
 
-Every panel registers display and touch with `esp_lvgl_adapter` 0.7.9 through
+Every panel registers display and touch with `esp_lvgl_adapter` 0.8.0~1 through
 `main/drivers/display_port.c`. Board files initialize hardware only. The shared
 adapter task uses priority 20, core 1 and the existing internal-RAM stack; LVGL
 allocations, two partial draw buffers and rotation scratch use PSRAM first.
+LVGL 9 reads elapsed time from the adapter's tick callback.
 
 The adapter's registration rotation stays zero. Its custom bitmap callback uses
 the current `lv_display_get_rotation()` for both boot and runtime orientation,
@@ -127,7 +129,7 @@ slow; timing diagnostics distinguish that from the removed periodic sweep.
 Panel4 uses BSP 3.0.1 from `third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b`.
 The official source and Apache-2.0 license are preserved; `BETTA.md` records the
 registry archive hash and repository commit. The local manifest pins
-`esp_lvgl_adapter` 0.7.9 for LVGL 9.6 and `esp_codec_dev` 1.6.2 for shared audio.
+`esp_lvgl_adapter` 0.8.0~1 for LVGL 9.6 and `esp_codec_dev` 1.6.2 for shared audio.
 Dependency solving runs before the configure patch hook, so this override belongs
 in the manifest rather than a manual edit of `managed_components/`.
 
@@ -155,9 +157,10 @@ plus separate DSI kit is no longer the panel10 target. Hardware validation is pe
 
 ## Tab5 BSP override
 
-Tab5 takes `m5stack_tab5` 1.3.3 from `third_party/espressif__m5stack_tab5`.
-Its manifest pins `esp_codec_dev` 1.6.2, matching the Waveshare and JC profiles.
-The local source carries forward BETTA's null display-configuration guard and
+Tab5 takes `m5stack_tab5` 1.3.4 from `third_party/espressif__m5stack_tab5`.
+Its manifest pins `esp_codec_dev` 1.6.2, matching the Waveshare and JC profiles,
+and resolves `esp_lvgl_port` 2.9.2. BETTA's display runs through the shared adapter.
+The BSP corrects two ST7123 init command lengths. BETTA's null display-configuration guard
 uses the BSP's default DSI lane rate for the detected panel. Archive provenance
 and the Apache-2.0 license are in that directory.
 
@@ -215,8 +218,9 @@ registry version (see `tools/README.md`). Run it before touching `dependencies.l
 ## Dependency pins
 
 Variant manifests and lock files are authoritative. All variants select
-`esp_codec_dev` 1.6.2. JC/Tab5 select `esp_sccb_intf` 1.0.0 and
-`libpng` 1.6.59; Panel10 has its own lock at 1.6.59, while Panel4 retains 1.6.58~2.
+`esp_codec_dev` 1.6.2 and LittleFS 1.23.4. All four lock sets retain `esp_sccb_intf` 1.0.0 via the shared camera manifest.
+The local Tab5 BSP pins its patched `esp_lvgl_port` to 2.9.2. Panel10, JC and Tab5 use
+`libpng` 1.6.59, while Panel4 retains 1.6.58~2.
 The Waveshare BSP's split ESP-IDF driver dependencies are supplied during the first configure;
 a second configure is not required to discover missing driver components. Shared build/CI scripts
 may still reconfigure deliberately for their other responsibilities.

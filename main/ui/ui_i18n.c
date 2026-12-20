@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
+ * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
 #include "ui/ui_i18n.h"
 
@@ -140,4 +141,20 @@ const char *ui_i18n_get(const char *key, const char *fallback)
 const char *ui_i18n_get_language(void)
 {
     return s_language;
+}
+
+const char *ui_i18n_media_state(const char *state)
+{
+    if (state == NULL || state[0] == '\0' || strcmp(state, "unavailable") == 0) {
+        return ui_i18n_get("common.unavailable", "unavailable");
+    }
+    if (strcmp(state, "playing") == 0) return ui_i18n_get("common.playing", "playing");
+    if (strcmp(state, "paused") == 0) return ui_i18n_get("common.paused", "paused");
+    if (strcmp(state, "idle") == 0) return ui_i18n_get("room.idle", "Idle");
+    if (strcmp(state, "off") == 0) return ui_i18n_get("common.off", "OFF");
+    if (strcmp(state, "on") == 0) return ui_i18n_get("common.on", "ON");
+    if (strcmp(state, "buffering") == 0) return ui_i18n_get("media_state.buffering", "Buffering");
+    if (strcmp(state, "standby") == 0) return ui_i18n_get("media_state.standby", "Standby");
+    if (strcmp(state, "unknown") == 0) return ui_i18n_get("common.unknown", "Unknown");
+    return state;
 }

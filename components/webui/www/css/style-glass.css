@@ -33,8 +33,7 @@ body[data-ui-style="glass"] .tp-bar {
   box-shadow: none;
 }
 
-/* Glass: a frosted card (about 12 % white in the card colour, translucent) with a 1 px light edge on
- * the top and left only, over the page's accent-tinted gradient. */
+/* Glass: a frosted card with a 1 px edge over the page's accent-tinted gradient. */
 body[data-ui-style="glass"] #canvas {
   background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid) 1px, transparent 1px),
@@ -45,9 +44,7 @@ body[data-ui-style="glass"] #canvas {
 body[data-ui-style="glass"] #canvas .widget-box {
   border-radius: 20px;
   background: color-mix(in srgb, color-mix(in srgb, #ffffff 12%, var(--pv-card)) 60%, transparent);
-  border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.4);
-  border-left: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid color-mix(in srgb, var(--pv-text) 40%, transparent);
 }
 
 /* Energy nodes retain their source colours and circular flow geometry. */

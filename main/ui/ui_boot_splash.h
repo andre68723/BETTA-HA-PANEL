@@ -15,4 +15,7 @@ void ui_boot_splash_set_status(const char *status_text);
 void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_offset);
 void ui_boot_splash_set_status_x_offset(int16_t x_offset);
 void ui_boot_splash_set_progress(uint8_t progress_percent);
+/* Switches to the setup layout: a QR code for payload with hint below it, between title and status lines; emblem and
+ * progress bar are hidden. The payload contains the setup password and is never logged. */
+void ui_boot_splash_set_wifi_qr(const char *payload, const char *hint);
 void ui_boot_splash_hide(void);

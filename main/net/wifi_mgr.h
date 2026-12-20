@@ -10,6 +10,8 @@
 
 #include "esp_err.h"
 #include "app_config.h"
+#include "net/wifi_scan_merge.h"
+#include "net/wifi_ipv4.h"
 
 typedef struct {
     const char *ssid;
@@ -20,19 +22,11 @@ typedef struct {
 } wifi_mgr_ap_config_t;
 
 typedef struct {
-    char ssid[APP_WIFI_SSID_MAX_LEN];
-    int8_t rssi;
-    uint8_t authmode;
-    uint8_t channel;
-    uint8_t bssid[6];
-    bool connected;
-} wifi_mgr_scan_result_t;
-
-typedef struct {
     const char *ssid;
     const char *password;
     const char *country_code;
     const char *bssid;
+    wifi_ipv4_t ipv4;
     bool wait_for_ip;
     int connect_timeout_ms;
     int max_retries;
@@ -90,7 +84,9 @@ esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out_info);
  * UI task can poll it and simply try again later. */
 esp_err_t wifi_mgr_try_get_sta_rssi(int8_t *out_rssi_dbm);
 esp_err_t wifi_mgr_get_sta_rssi(int8_t *out_rssi_dbm);
-esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count);
+/* One entry per network name. `country_code` applies to this scan only; NULL or invalid keeps the saved country. */
+esp_err_t wifi_mgr_scan(const char *country_code, wifi_mgr_scan_result_t *results, size_t max_results,
+                        size_t *out_count);
 void wifi_mgr_get_diag(wifi_mgr_diag_t *out);
 /* Short technical code for a Wi-Fi disconnect reason (e.g. "AUTH_EXPIRE"), the same text logged by
  * wifi_mgr.c itself -- not translated, meant for a diagnostics display, not the general UI. */

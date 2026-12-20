@@ -9,6 +9,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.canvas-size {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .workspace-top > .status {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -132,3 +137,12 @@
     height: 44px;
   }
 }
+
+.canvas-view-row {
+  align-items: center;
+  gap: 6px;
+}
+#layoutImageCopyBtn[hidden] { display: none; }
+#layoutImageCopyBtn[aria-disabled="true"],
+#liveViewCopy[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+#layoutImageStatus { min-width: 0; overflow-wrap: anywhere; }

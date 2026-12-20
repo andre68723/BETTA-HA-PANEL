@@ -255,8 +255,7 @@ static void test_layout(void)
     expect_valid("auto forecast", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":0,%s", forecast_rect));
     expect_valid("six days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":6,%s", forecast_rect));
     expect_valid("seven days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":7,%s", forecast_rect));
-    expect_valid("solar seven days with day 6 and 7", W("\"type\":\"solar_forecast\",\"entity_id\":\"sensor.a\",\"forecast_day_6_entity_id\":\"sensor.d6\",\"forecast_day_7_entity_id\":\"sensor.d7\",\"forecast_days\":7,%s", forecast_rect));
-    expect_invalid("solar day 7 needs a sensor", W("\"type\":\"solar_forecast\",\"entity_id\":\"sensor.a\",\"forecast_day_7_entity_id\":\"light.d7\",%s", forecast_rect), "forecast_day_7_entity_id");
+#include "layout_solar_forecast_cases.inc"
     expect_invalid("fractional days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":2.5,%s", forecast_rect), "forecast_days");
     expect_invalid("too many days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":8,%s", forecast_rect), "forecast_days");
     expect_invalid("string days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":\"auto\",%s", forecast_rect), "forecast_days");
@@ -1522,7 +1521,7 @@ static void test_nav_layout(void)
 
     /* a single page is centered */
     nav_layout_compute(&l, 720, 1, 0, title);
-    CHECK(!l.compact && l.count == 1 && l.tab[0].x + l.tab[0].w / 2 == 360);
+    CHECK(!l.compact && l.count == 1 && l.tab[0].x + l.tab[0].w / 2 == 360); { int lt[NAV_MAX_TABS] = {200}; nav_layout_compute(&l, 720, 1, 0, lt); CHECK(l.tab[0].w >= NAV_TAB_OVERHEAD + 200 && l.tab[0].w <= 360); }
 
     /* five pages on the 4-inch panel: full tabs left to right, in order, inside the margins, never overlapping */
     nav_layout_compute(&l, 720, 5, 0, title);

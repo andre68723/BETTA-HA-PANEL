@@ -153,36 +153,8 @@ typedef enum {
     HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL,
     HA_LIGHT_DISCOVERY_PHASE_AREAS,
     HA_LIGHT_DISCOVERY_PHASE_DEVICES,
+    HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES,
 } ha_light_discovery_phase_t;
-
-typedef struct {
-    char id[APP_MAX_ENTITY_ID_LEN];
-    char name[APP_MAX_NAME_LEN];
-    char room[APP_MAX_NAME_LEN];
-    char area_id[APP_HA_DISCOVERY_ID_MAX_LEN];
-    char device_id[APP_HA_DISCOVERY_ID_MAX_LEN];
-    char icon[APP_MAX_ICON_LEN];
-    char device_class[APP_MAX_NAME_LEN];
-    char unit[APP_MAX_UNIT_LEN], state_class[24];
-    bool has_price_series, has_solar_forecast;
-    ha_entity_search_meta_t search;
-    char floor[APP_MAX_NAME_LEN];
-    bool prefix_device;
-    bool name_from_template;
-} ha_light_discovery_pending_item_t;
-
-typedef struct {
-    char id[APP_MAX_ENTITY_ID_LEN];
-    char name[APP_MAX_NAME_LEN];
-    char room[APP_MAX_NAME_LEN];
-    char area_id[APP_HA_DISCOVERY_ID_MAX_LEN];
-    char icon[APP_MAX_ICON_LEN];
-    char device_class[APP_MAX_NAME_LEN];
-    char unit[APP_MAX_UNIT_LEN], state_class[24];
-    bool has_price_series, has_solar_forecast;
-    ha_entity_search_meta_t search;
-    char floor[APP_MAX_NAME_LEN];
-} ha_light_discovery_item_t;
 
 typedef struct {
     char id[APP_HA_DISCOVERY_ID_MAX_LEN];
@@ -316,10 +288,10 @@ typedef struct {
     int64_t light_discovery_last_wait_log_unix_ms;
     uint16_t light_discovery_template_offset;
     uint16_t light_discovery_template_total;
-    ha_light_discovery_item_t *light_discovery_items;
+    ha_discovered_entity_t *light_discovery_items;
     uint16_t light_discovery_count;
     bool light_discovery_truncated;
-    ha_light_discovery_pending_item_t *light_discovery_pending_items;
+    ha_discovered_entity_t *light_discovery_pending_items;
     uint16_t light_discovery_pending_count;
     bool light_discovery_pending_truncated;
     ha_light_discovery_area_t *light_discovery_areas;
@@ -540,7 +512,7 @@ static bool ha_client_light_discovery_has_ready_cache_locked(void);
 static bool ha_client_light_discovery_start_locked(const char *domain, const char *search, int64_t now_ms);
 static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root, cJSON *success_item);
 static int ha_client_light_discovery_item_cmp(const void *lhs, const void *rhs);
-static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16_t page_size);
+static esp_err_t ha_client_light_discovery_template_step(uint16_t page_size);
 static uint16_t ha_client_prepare_entities_resubscribe_locked(int64_t now_ms);
 #if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
 static const size_t HA_WS_RX_ASSEMBLY_BUF_SIZE = 131072U;
@@ -1455,8 +1427,8 @@ static void *ha_client_light_discovery_calloc(size_t count, size_t size)
 static bool ha_client_light_discovery_ensure_cache_locked(void)
 {
     if (s_client.light_discovery_items == NULL) {
-        s_client.light_discovery_items = (ha_light_discovery_item_t *)ha_client_light_discovery_calloc(
-            APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_item_t));
+        s_client.light_discovery_items = (ha_discovered_entity_t *)ha_client_light_discovery_calloc(
+            APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_discovered_entity_t));
     }
     return s_client.light_discovery_items != NULL;
 }
@@ -1468,8 +1440,8 @@ static bool ha_client_light_discovery_ensure_buffers_locked(void)
     }
     if (s_client.light_discovery_pending_items == NULL) {
         s_client.light_discovery_pending_items =
-            (ha_light_discovery_pending_item_t *)ha_client_light_discovery_calloc(
-                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
+            (ha_discovered_entity_t *)ha_client_light_discovery_calloc(
+                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_discovered_entity_t));
     }
     if (s_client.light_discovery_areas == NULL) {
         s_client.light_discovery_areas = (ha_light_discovery_area_t *)ha_client_light_discovery_calloc(
@@ -1493,8 +1465,8 @@ static bool ha_client_light_discovery_ensure_template_buffers_locked(void)
     }
     if (s_client.light_discovery_pending_items == NULL) {
         s_client.light_discovery_pending_items =
-            (ha_light_discovery_pending_item_t *)ha_client_light_discovery_calloc(
-                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
+            (ha_discovered_entity_t *)ha_client_light_discovery_calloc(
+                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_discovered_entity_t));
     }
     return s_client.light_discovery_pending_items != NULL;
 }
@@ -1503,7 +1475,7 @@ static void ha_client_light_discovery_reset_pending_locked(void)
 {
     if (s_client.light_discovery_pending_items != NULL) {
         memset(s_client.light_discovery_pending_items, 0,
-            sizeof(ha_light_discovery_pending_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+            sizeof(ha_discovered_entity_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     }
     if (s_client.light_discovery_areas != NULL) {
         memset(s_client.light_discovery_areas, 0,
@@ -1572,7 +1544,7 @@ static bool ha_client_light_discovery_start_locked(const char *domain, const cha
     if (!same_domain) {
         if (s_client.light_discovery_items != NULL) {
             memset(s_client.light_discovery_items, 0,
-                sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+                sizeof(ha_discovered_entity_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
         }
         s_client.light_discovery_count = 0;
         s_client.light_discovery_truncated = false;
@@ -1616,6 +1588,8 @@ static const char *ha_client_light_discovery_phase_name(ha_light_discovery_phase
         return "areas";
     case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
         return "devices";
+    case HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES:
+        return "vacuum_entries";
     default:
         return "idle";
     }
@@ -1634,7 +1608,7 @@ static bool ha_client_light_discovery_pending_contains_locked(const char *entity
     return false;
 }
 
-static void ha_client_light_discovery_add_pending_locked(const ha_light_discovery_pending_item_t *item)
+static void ha_client_light_discovery_add_pending_locked(const ha_discovered_entity_t *item)
 {
     if (item == NULL || item->id[0] == '\0' ||
         s_client.light_discovery_pending_items == NULL ||
@@ -1661,7 +1635,7 @@ static void ha_client_light_discovery_parse_entities_locked(cJSON *result, bool 
         cJSON *disabled = cJSON_GetObjectItemCaseSensitive(entry, "disabled_by");
         if (cJSON_IsTrue(hidden) || (cJSON_IsString(hidden) && hidden->valuestring[0] != '\0') ||
             (cJSON_IsString(disabled) && disabled->valuestring[0] != '\0')) continue;
-        ha_light_discovery_pending_item_t item = {0};
+        ha_discovered_entity_t item = {0};
         if (!ha_client_json_string_value(entry, display ? "ei" : "entity_id", item.id, sizeof(item.id)) ||
             !ha_discovery_entity_matches(item.id, s_client.light_discovery_domain)) continue;
         ha_registry_name_t name;
@@ -1740,8 +1714,8 @@ static const char *ha_client_light_discovery_area_name_locked(const char *area_i
 
 static int ha_client_light_discovery_item_cmp(const void *lhs, const void *rhs)
 {
-    const ha_light_discovery_item_t *a = (const ha_light_discovery_item_t *)lhs;
-    const ha_light_discovery_item_t *b = (const ha_light_discovery_item_t *)rhs;
+    const ha_discovered_entity_t *a = (const ha_discovered_entity_t *)lhs;
+    const ha_discovered_entity_t *b = (const ha_discovered_entity_t *)rhs;
     int room_cmp = strncmp(a->room, b->room, APP_MAX_NAME_LEN);
     if (room_cmp != 0) {
         if (a->room[0] == '\0') {
@@ -1766,7 +1740,7 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
     }
 
     memset(s_client.light_discovery_items, 0,
-        sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+        sizeof(ha_discovered_entity_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     s_client.light_discovery_count = 0;
     s_client.light_discovery_truncated =
         s_client.light_discovery_pending_truncated ||
@@ -1774,13 +1748,15 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
         s_client.light_discovery_device_truncated;
 
     for (uint16_t i = 0; i < s_client.light_discovery_pending_count; i++) {
+        const ha_discovered_entity_t *src = &s_client.light_discovery_pending_items[i];
+        if (strcmp(s_client.light_discovery_domain, "vacuum_related") == 0 &&
+            src->vacuum_role == HA_VACUUM_SOURCE_NONE) continue;
         if (s_client.light_discovery_count >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
             s_client.light_discovery_truncated = true;
             break;
         }
-        const ha_light_discovery_pending_item_t *src = &s_client.light_discovery_pending_items[i];
-        ha_light_discovery_item_t *dst = &s_client.light_discovery_items[s_client.light_discovery_count++];
-        safe_copy_cstr(dst->id, sizeof(dst->id), src->id);
+        ha_discovered_entity_t *dst = &s_client.light_discovery_items[s_client.light_discovery_count++];
+        *dst = *src;
         ha_registry_name_t name = {.prefix_device = src->prefix_device};
         safe_copy_cstr(name.text, sizeof(name.text), src->name);
         ha_registry_name_resolve(&name, src->id, src->device_id, s_client.light_discovery_devices,
@@ -1788,30 +1764,25 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
         /* Template names are already computed. Registry-only discovery keeps HA's legacy
          * display name when present (including custom names on HA 2026.10). */
         if (!src->name_from_template) (void)ha_model_get_entity_name(src->id, dst->name, sizeof(dst->name));
-        if (strcmp(src->id, dst->name) != 0) (void)ha_model_set_entity_name(src->id, dst->name);
-        safe_copy_cstr(dst->icon, sizeof(dst->icon), src->icon);
-        safe_copy_cstr(dst->device_class, sizeof(dst->device_class), src->device_class);
-        safe_copy_cstr(dst->unit, sizeof(dst->unit), src->unit);
-        safe_copy_cstr(dst->state_class, sizeof(dst->state_class), src->state_class);
-        dst->has_price_series = src->has_price_series; dst->has_solar_forecast = src->has_solar_forecast;
-        dst->search = src->search;
-        safe_copy_cstr(dst->floor, sizeof(dst->floor), src->floor);
-
+        if (!src->search_context && strcmp(src->id, dst->name) != 0) {
+            (void)ha_model_set_entity_name(src->id, dst->name);
+        }
         const char *area_id = src->area_id;
         if (area_id[0] == '\0') {
             area_id = ha_registry_device_area(s_client.light_discovery_devices, s_client.light_discovery_device_count, src->device_id);
         }
         safe_copy_cstr(dst->area_id, sizeof(dst->area_id), area_id);
-        if (src->room[0] != '\0') {
-            safe_copy_cstr(dst->room, sizeof(dst->room), src->room);
-        } else {
+        const char *main_device = src->name_from_template ? src->main_device :
+            ha_registry_main_device_name(s_client.light_discovery_devices, s_client.light_discovery_device_count, src->device_id);
+        safe_copy_cstr(dst->main_device, sizeof(dst->main_device), main_device);
+        if (src->room[0] == '\0') {
             safe_copy_cstr(dst->room, sizeof(dst->room), ha_client_light_discovery_area_name_locked(area_id));
         }
     }
 
     if (s_client.light_discovery_count > 1) {
         qsort(s_client.light_discovery_items, s_client.light_discovery_count,
-            sizeof(ha_light_discovery_item_t), ha_client_light_discovery_item_cmp);
+            sizeof(ha_discovered_entity_t), ha_client_light_discovery_item_cmp);
     }
 
     s_client.light_discovery_updated_unix_ms = now_ms;
@@ -1871,7 +1842,7 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
     safe_copy_cstr(s_client.light_discovery_domain, sizeof(s_client.light_discovery_domain), checked_domain);
     safe_copy_cstr(s_client.light_discovery_search, sizeof(s_client.light_discovery_search), checked_search);
     memset(s_client.light_discovery_items, 0,
-        sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+        sizeof(ha_discovered_entity_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     s_client.light_discovery_count = 0;
     s_client.light_discovery_truncated = (model_count >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     for (size_t i = 0; i < model_count; i++) {
@@ -1883,7 +1854,7 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
             s_client.light_discovery_truncated = true;
             break;
         }
-        ha_light_discovery_item_t *dst = &s_client.light_discovery_items[s_client.light_discovery_count++];
+        ha_discovered_entity_t *dst = &s_client.light_discovery_items[s_client.light_discovery_count++];
         safe_copy_cstr(dst->id, sizeof(dst->id), src->id);
         safe_copy_cstr(dst->name, sizeof(dst->name), src->name[0] != '\0' ? src->name : src->id);
         safe_copy_cstr(dst->icon, sizeof(dst->icon), src->icon);
@@ -1898,7 +1869,7 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
     }
     if (s_client.light_discovery_count > 1) {
         qsort(s_client.light_discovery_items, s_client.light_discovery_count,
-            sizeof(ha_light_discovery_item_t), ha_client_light_discovery_item_cmp);
+            sizeof(ha_discovered_entity_t), ha_client_light_discovery_item_cmp);
     }
 
     s_client.light_discovery_updated_unix_ms = now_ms;
@@ -1930,7 +1901,9 @@ static bool ha_client_media_player_attr_key_is_tracked(const char *key)
     return (strcmp(key, "volume_level") == 0) || (strcmp(key, "is_volume_muted") == 0) ||
            (strcmp(key, "media_title") == 0) || (strcmp(key, "media_artist") == 0) ||
            (strcmp(key, "media_duration") == 0) || (strcmp(key, "media_position") == 0) ||
-           (strcmp(key, "media_position_updated_at") == 0) || (strcmp(key, "entity_picture") == 0);
+           (strcmp(key, "media_position_updated_at") == 0) || (strcmp(key, "entity_picture") == 0) ||
+           (strcmp(key, "supported_features") == 0) || (strcmp(key, "shuffle") == 0) ||
+           (strcmp(key, "repeat") == 0) || (strcmp(key, "group_members") == 0);
 }
 
 static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry)
@@ -2692,7 +2665,7 @@ static esp_err_t ha_client_ensure_http_client(const char *base_url, const char *
     return ESP_OK;
 }
 
-static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16_t page_size)
+static esp_err_t ha_client_light_discovery_template_step(uint16_t page_size)
 {
     if (page_size == 0 || ha_auth_state_template_disabled()) {
         return page_size == 0 ? ESP_ERR_INVALID_ARG : ESP_ERR_NOT_SUPPORTED;
@@ -2702,12 +2675,15 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
     char search[APP_HA_DISCOVERY_SEARCH_MAX_LEN] = {0};
     uint32_t template_req_seq = 0;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+    if (!s_client.light_discovery_requested || s_client.light_discovery_phase != HA_LIGHT_DISCOVERY_PHASE_TEMPLATE) {
+        xSemaphoreGive(s_client.mutex);
+        return ESP_OK;
+    }
+    const uint16_t offset = s_client.light_discovery_template_offset;
     safe_copy_cstr(domain, sizeof(domain), ha_discovery_domain_or_default(s_client.light_discovery_domain));
-    safe_copy_cstr(s_client.light_discovery_domain, sizeof(s_client.light_discovery_domain), domain);
     safe_copy_cstr(search, sizeof(search), s_client.light_discovery_search);
     s_client.light_discovery_requested = false;
     s_client.light_discovery_inflight = true;
-    s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_TEMPLATE;
     template_req_seq = ++s_client.light_discovery_template_req_seq;
     if (template_req_seq == 0) {
         template_req_seq = ++s_client.light_discovery_template_req_seq;
@@ -2866,6 +2842,7 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
     }
 
     cJSON *total_item = cJSON_GetObjectItemCaseSensitive(root, "total");
+    cJSON *matches_item = cJSON_GetObjectItemCaseSensitive(root, "matches");
     cJSON *items = cJSON_GetObjectItemCaseSensitive(root, "items");
     uint16_t total = (uint16_t)(json_util_number_u32(total_item) > UINT16_MAX ? UINT16_MAX : json_util_number_u32(total_item));
     uint16_t page_count = cJSON_IsArray(items) ? (uint16_t)cJSON_GetArraySize(items) : 0;
@@ -2891,7 +2868,7 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
         if (!cJSON_IsObject(entry)) {
             continue;
         }
-        ha_light_discovery_pending_item_t item = {0};
+        ha_discovered_entity_t item = {0};
         if (!ha_client_json_string_value(entry, "id", item.id, sizeof(item.id)) ||
             !ha_discovery_entity_matches(item.id, domain)) {
             continue;
@@ -2900,9 +2877,16 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
             safe_copy_cstr(item.name, sizeof(item.name), item.id);
         }
         item.name_from_template = true;
+        item.search_context = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(entry, "hit"));
+        (void)ha_client_json_string_value(entry, "device_id", item.device_id, sizeof(item.device_id));
+        (void)ha_client_json_string_value(entry, "area_id", item.area_id, sizeof(item.area_id));
         (void)ha_client_json_string_value(entry, "room", item.room, sizeof(item.room));
+        (void)ha_client_json_string_value(entry, "main_device", item.main_device, sizeof(item.main_device));
         (void)ha_client_json_string_value(entry, "icon", item.icon, sizeof(item.icon));
         (void)ha_client_json_string_value(entry, "dc", item.device_class, sizeof(item.device_class));
+        if (strcmp(domain, "vacuum_related") == 0) {
+            item.vacuum_role = ha_registry_vacuum_source(NULL, item.id, item.device_class);
+        }
         (void)ha_client_json_string_value(entry, "u", item.unit, sizeof(item.unit));
         (void)ha_client_json_string_value(entry, "sc", item.state_class, sizeof(item.state_class));
         ha_entity_search_parse(entry, &item.search);
@@ -2917,19 +2901,27 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
     }
     uint16_t next_offset = (uint16_t)(offset + page_count);
     int64_t complete_ms = ha_client_now_ms();
-    s_client.light_discovery_template_total = total;
+    uint32_t matches = cJSON_IsNumber(matches_item) ? json_util_number_u32(matches_item) : total;
+    s_client.light_discovery_template_total = matches > UINT16_MAX ? UINT16_MAX : (uint16_t)matches;
     if (page_count == 0 || page_count < page_size || next_offset >= total ||
         next_offset >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
         if (total > APP_HA_LIGHT_DISCOVERY_MAX_ITEMS || next_offset >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
             s_client.light_discovery_pending_truncated = true;
         }
-        ha_client_light_discovery_finish_locked(complete_ms);
+        if (strcmp(domain, "vacuum_related") == 0 && s_client.light_discovery_pending_count > 0) {
+            s_client.light_discovery_template_offset = 0;
+            s_client.light_discovery_next_step_unix_ms = complete_ms;
+            s_client.light_discovery_requested = true;
+            s_client.light_discovery_inflight = false;
+            s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES;
+        } else {
+            ha_client_light_discovery_finish_locked(complete_ms);
+        }
     } else {
         s_client.light_discovery_template_offset = next_offset;
         s_client.light_discovery_next_step_unix_ms = complete_ms + HA_LIGHT_DISCOVERY_PAGE_STEP_DELAY_MS;
         s_client.light_discovery_requested = true;
         s_client.light_discovery_inflight = false;
-        s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_TEMPLATE;
         s_client.light_discovery_req_id = 0;
     }
     xSemaphoreGive(s_client.mutex);
@@ -2991,16 +2983,15 @@ static size_t ha_client_collect_layout_entity_ids(char *entity_ids, size_t max_c
      * stack alongside the WS handling frames. */
     runtime_settings_t *settings = calloc(1, sizeof(*settings));
     if (settings != NULL) {
-        if (runtime_settings_load(settings) == ESP_OK &&
-            settings->topbar_weather_enabled &&
-            settings->topbar_weather_entity_id[0] != '\0') {
+        if (runtime_settings_load(settings) == ESP_OK && settings->topbar_weather_enabled) {
             ha_layout_entities_add(&set, settings->topbar_weather_entity_id);
         }
-        if (settings->topbar_stock_entity_id[0] != '\0') {
-            ha_layout_entities_add(&set, settings->topbar_stock_entity_id);
+        if (settings->topbar_sonos_alarm_visible) {
+            ha_layout_entities_add(&set, settings->topbar_sonos_alarm_entity);
+            ha_layout_entities_add(&set, settings->topbar_sonos_alarm_player);
         }
-        if (strcmp(settings->hardware_saver_mode, "weather") == 0 &&
-            settings->hardware_saver_weather_entity_id[0] != '\0') {
+        ha_layout_entities_add(&set, settings->topbar_stock_entity_id);
+        if (strcmp(settings->hardware_saver_mode, "weather") == 0) {
             ha_layout_entities_add(&set, settings->hardware_saver_weather_entity_id);
         }
         free(settings);
@@ -3793,6 +3784,8 @@ static const char *ha_client_light_discovery_ws_type(ha_light_discovery_phase_t 
         return "config/area_registry/list";
     case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
         return "config/device_registry/list";
+    case HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES:
+        return "config/entity_registry/get_entries";
     default:
         return NULL;
     }
@@ -3815,6 +3808,18 @@ static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase
     cJSON_AddStringToObject(root, "type", type);
 
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+    if (!s_client.light_discovery_requested || s_client.light_discovery_phase != phase) {
+        xSemaphoreGive(s_client.mutex);
+        cJSON_Delete(root);
+        return ESP_OK;
+    }
+    if (phase == HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES &&
+        !ha_entity_source_add_vacuum_batch(root, s_client.light_discovery_pending_items,
+            s_client.light_discovery_pending_count, s_client.light_discovery_template_offset)) {
+        xSemaphoreGive(s_client.mutex);
+        cJSON_Delete(root);
+        return ESP_ERR_NO_MEM;
+    }
     s_client.light_discovery_req_id = req_id;
     s_client.light_discovery_phase = phase;
     s_client.light_discovery_inflight = true;
@@ -4661,9 +4666,8 @@ static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root
         s_client.light_discovery_inflight = false;
         s_client.light_discovery_req_id = 0;
     }
-    xSemaphoreGive(s_client.mutex);
-
     if (!is_light_discovery) {
+        xSemaphoreGive(s_client.mutex);
         return false;
     }
 
@@ -4671,7 +4675,6 @@ static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
     int64_t now_ms = ha_client_now_ms();
 
-    xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     if (success) {
         switch (phase) {
         case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
@@ -4693,10 +4696,21 @@ static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root
             ha_client_light_discovery_parse_devices_locked(result);
             ha_client_light_discovery_finish_locked(now_ms);
             break;
+        case HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES: {
+            size_t i = ha_entity_source_read_vacuum_batch(result, s_client.light_discovery_pending_items,
+                s_client.light_discovery_pending_count, s_client.light_discovery_template_offset);
+            s_client.light_discovery_template_offset = (uint16_t)i;
+            if (i < s_client.light_discovery_pending_count) s_client.light_discovery_requested = true;
+            else ha_client_light_discovery_finish_locked(now_ms);
+            break;
+        }
         default:
             ha_client_light_discovery_abort_locked();
             break;
         }
+    } else if (phase == HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES) {
+        ha_entity_source_vacuum_battery_only(s_client.light_discovery_pending_items, s_client.light_discovery_pending_count);
+        ha_client_light_discovery_finish_locked(now_ms);
     } else if (phase == HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY) {
         ESP_LOGW(TAG_HA_CLIENT,
             "HA list_for_display light discovery failed; retrying with full entity registry");
@@ -5433,6 +5447,8 @@ static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx)
         xSemaphoreGive(s_client.mutex);
         break;
     case HA_WS_EVENT_DISCONNECTED:
+    case HA_WS_EVENT_CLOSED:
+        const bool unexpected_end = event->type == HA_WS_EVENT_DISCONNECTED || event->close_status_code == 1006;
         UBaseType_t ws_hwm_disconnected = uxTaskGetStackHighWaterMark(NULL);
         ESP_LOGW(TAG_HA_CLIENT, "WebSocket disconnected (ws_task_hwm=%u words)", (unsigned)ws_hwm_disconnected);
         ha_client_log_mem_snapshot("ws_disconnected", false);
@@ -5445,7 +5461,8 @@ static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx)
         if (s_client.ws_last_connected_unix_ms > 0 && ws_disconnected_now_ms > s_client.ws_last_connected_unix_ms) {
             ws_session_age_ms = ws_disconnected_now_ms - s_client.ws_last_connected_unix_ms;
         }
-        if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
+        const bool short_failure = unexpected_end && ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS;
+        if (short_failure) {
             if (s_client.ws_short_session_strikes < UINT8_MAX) {
                 s_client.ws_short_session_strikes++;
             }
@@ -5490,7 +5507,8 @@ static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx)
                 s_client.light_discovery_req_id = 0;
                 s_client.light_discovery_next_step_unix_ms =
                     ws_disconnected_now_ms + HA_LIGHT_DISCOVERY_RETRY_DELAY_MS;
-            } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
+            } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED ||
+                       s_client.light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES) {
                 s_client.light_discovery_requested = true;
                 s_client.light_discovery_inflight = false;
                 s_client.light_discovery_req_id = 0;
@@ -5504,7 +5522,7 @@ static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx)
         xSemaphoreGive(s_client.mutex);
         ha_cover_fetcher_cancel_cameras();
         ha_client_pending_response_expire_all(true);
-        if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
+        if (short_failure) {
             ESP_LOGW(TAG_HA_CLIENT,
                 "Short WS session detected (%" PRId64 " ms), strike=%u/%u",
                 ws_session_age_ms, (unsigned)ws_short_session_strikes,
@@ -5663,7 +5681,6 @@ static void ha_client_task(void *arg)
         int64_t light_discovery_next_step_unix_ms = 0;
         int64_t light_discovery_last_wait_log_unix_ms = 0;
         int64_t light_discovery_started_unix_ms = 0;
-        uint16_t light_discovery_template_offset = 0;
         size_t free_internal = 0;
         size_t ws_q_used = 0;
         uint8_t ws_q_fill_pct = 0;
@@ -5727,6 +5744,9 @@ static void ha_client_task(void *arg)
         last_ws_tls_stack_err = s_client.last_ws_tls_stack_err;
         last_ws_bad_input_unix_ms = s_client.last_ws_bad_input_unix_ms;
         ws_get_states_block_until_unix_ms = s_client.ws_get_states_block_until_unix_ms;
+        if (s_client.light_discovery_phase != HA_LIGHT_DISCOVERY_PHASE_NONE &&
+            strcmp(s_client.light_discovery_domain, "vacuum_related") == 0 &&
+            now_ms - s_client.light_discovery_started_unix_ms >= 30000) ha_client_light_discovery_abort_locked();
         light_discovery_requested = s_client.light_discovery_requested;
         light_discovery_inflight = s_client.light_discovery_inflight;
         light_discovery_phase = s_client.light_discovery_phase;
@@ -5735,7 +5755,6 @@ static void ha_client_task(void *arg)
         light_discovery_next_step_unix_ms = s_client.light_discovery_next_step_unix_ms;
         light_discovery_last_wait_log_unix_ms = s_client.light_discovery_last_wait_log_unix_ms;
         light_discovery_started_unix_ms = s_client.light_discovery_started_unix_ms;
-        light_discovery_template_offset = s_client.light_discovery_template_offset;
         if (connected && authenticated && wifi_up) {
             if (ping_inflight && (now_ms - ping_sent_unix_ms) >= ha_client_ping_timeout_ms()) {
                 ping_timed_out = true;
@@ -6177,7 +6196,7 @@ static void ha_client_task(void *arg)
                     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                     s_client.light_discovery_last_wait_log_unix_ms = 0;
                     xSemaphoreGive(s_client.mutex);
-                    (void)ha_client_light_discovery_template_step(light_discovery_template_offset, page_size);
+                    (void)ha_client_light_discovery_template_step(page_size);
                 } else if ((now_ms - light_discovery_last_wait_log_unix_ms) >=
                            HA_LIGHT_DISCOVERY_WAIT_LOG_INTERVAL_MS) {
                     const char *reason = "unknown";
@@ -6216,6 +6235,9 @@ static void ha_client_task(void *arg)
                     s_client.light_discovery_last_wait_log_unix_ms = now_ms;
                     xSemaphoreGive(s_client.mutex);
                 }
+            } else if (light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_VACUUM_ENTRIES) {
+                /* Only one bounded get_entries batch; share the heavy response gate. */
+                if (!ha_client_heavy_gate_is_busy()) (void)ha_client_send_light_discovery_request(light_discovery_phase);
             } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
                 size_t largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
                 bool discovery_ws_stable = initial_layout_sync_done &&
@@ -7482,7 +7504,9 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
             strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
             strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
         bool pending_any = s_client.light_discovery_requested || s_client.light_discovery_inflight;
-        if (connected && pending_any && !same_domain) {
+        const bool vacuum_waits_for_picker = strcmp(checked_domain, "vacuum_related") == 0 &&
+            strcmp(s_client.light_discovery_domain, "vacuum_related") != 0;
+        if (connected && pending_any && !same_domain && !vacuum_waits_for_picker) {
             ha_client_light_discovery_abort_locked();
             pending_any = false;
             same_domain = false;
@@ -7525,9 +7549,6 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
     cJSON_AddStringToObject(root, "search", checked_search);
     cJSON_AddStringToObject(root, "phase", ha_client_light_discovery_phase_name(s_client.light_discovery_phase));
     cJSON_AddBoolToObject(root, "truncated", has_cache ? s_client.light_discovery_truncated : false);
-    cJSON_AddNumberToObject(root, "count", has_cache ? (double)s_client.light_discovery_count : 0.0);
-    cJSON_AddNumberToObject(root, "loaded",
-        has_cache ? (double)s_client.light_discovery_count : (pending ? (double)s_client.light_discovery_pending_count : 0.0));
     cJSON_AddNumberToObject(root, "total",
         pending ? (double)s_client.light_discovery_template_total :
             (has_cache ? (double)s_client.light_discovery_template_total : 0.0));
@@ -7540,27 +7561,14 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
             : 0.0);
 
     if (has_cache) {
-        for (uint16_t i = 0; i < s_client.light_discovery_count; i++) {
-            const ha_light_discovery_item_t *src = &s_client.light_discovery_items[i];
-            cJSON *item = cJSON_CreateObject();
-            if (item == NULL) {
-                continue;
-            }
-            cJSON_AddStringToObject(item, "id", src->id);
-            cJSON_AddStringToObject(item, "name", src->name);
-            cJSON_AddStringToObject(item, "room", src->room);
-            cJSON_AddStringToObject(item, "area_id", src->area_id);
-            cJSON_AddStringToObject(item, "icon", src->icon);
-            cJSON_AddStringToObject(item, "device_class", src->device_class);
-            cJSON_AddStringToObject(item, "unit", src->unit);
-            cJSON_AddStringToObject(item, "state_class", src->state_class);
-            cJSON_AddBoolToObject(item, "has_price_series", src->has_price_series);
-            cJSON_AddBoolToObject(item, "has_solar_forecast", src->has_solar_forecast);
-            ha_entity_search_json(item, &src->search);
-            cJSON_AddStringToObject(item, "floor", src->floor);
-            cJSON_AddItemToArray(items, item);
-        }
+        ha_entity_source_add_items(root, items, s_client.light_discovery_items, s_client.light_discovery_count,
+            strcmp(checked_domain, "sonos_alarm") == 0);
     }
+    int item_count = cJSON_GetArraySize(items);
+    uint16_t loaded = s_client.light_discovery_pending_count;
+    if (loaded > s_client.light_discovery_template_total) loaded = s_client.light_discovery_template_total;
+    cJSON_AddNumberToObject(root, "count", item_count);
+    cJSON_AddNumberToObject(root, "loaded", has_cache ? item_count : pending ? loaded : 0);
     xSemaphoreGive(s_client.mutex);
 
     cJSON_AddItemToObject(root, "items", items);

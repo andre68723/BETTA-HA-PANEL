@@ -108,6 +108,13 @@ function setPlaceholderById(id, key, vars) {
   node.placeholder = t(key, vars);
 }
 
+// A field whose only visible text is its placeholder: the same text names it for assistive technology.
+function setPlaceholderLabelById(id, key, vars) {
+  setPlaceholderById(id, key, vars);
+  const node = document.getElementById(id);
+  if (node) node.setAttribute("aria-label", t(key, vars));
+}
+
 function renderAppVersion() {
   const version = typeof editor.appVersion === "string" ? editor.appVersion.trim() : "";
   if (el.appVersionLabel) {
@@ -418,6 +425,7 @@ async function loadAppVersion() {
     renderBuildTime();
     renderBoardLabel();
     applyCanvasGeometry(payload);
+    renderDeviceBars(); // text sizes and the crash warning
   } catch (_) {
     editor.appVersion = "";
     editor.appProject = "";
@@ -476,6 +484,36 @@ function haDiagnosticsSignature() {
   return `${d.total}:${names}`;
 }
 
+function haDiagnosticLocations(names) {
+  const locations = new Map(names.map(name => [name, []]));
+  function add(owner, location) {
+    const references = new Set();
+    for (const [key, value] of Object.entries(owner || {})) {
+      if ((key === "entity_id" || key.endsWith("_entity_id")) && locations.has(value)) references.add(value);
+      if (["room_entities", "stock_entities", "sensor_entities"].includes(key) && Array.isArray(value)) {
+        for (const id of value) if (locations.has(id)) references.add(id);
+      }
+    }
+    for (const id of references) locations.get(id).push(location);
+  }
+  for (const page of editor.layout?.pages || []) {
+    const pageName = page.title?.trim() || page.id;
+    if (isHousePage(page)) {
+      for (const room of page.house?.rooms || []) {
+        add(room, `${pageName} → ${room.name || room.entity_id}`);
+      }
+    } else if (isEnergyPage(page)) {
+      add(page.energy, pageName);
+    } else {
+      for (const widget of page.widgets || []) {
+        const name = widget.title?.trim() || widget.id || widgetTypeLabel(widget.type);
+        add(widget, `${pageName} → ${name}`);
+      }
+    }
+  }
+  return locations;
+}
+
 function renderHaDiagnosticsBanner() {
   const banner = el.haDiagnosticsBanner;
   if (!banner) return;
@@ -512,9 +550,18 @@ function renderHaDiagnosticsBanner() {
   }
   if (el.haDiagnosticsList) {
     el.haDiagnosticsList.innerHTML = "";
-    for (const name of Array.isArray(d.names) ? d.names : []) {
+    const names = Array.isArray(d.names) ? d.names : [];
+    const locations = haDiagnosticLocations(names);
+    for (const name of names) {
       const li = document.createElement("li");
-      li.textContent = name;
+      const id = document.createElement("code");
+      id.textContent = name;
+      li.appendChild(id);
+      for (const location of new Set(locations.get(name))) {
+        const context = document.createElement("div");
+        context.textContent = location;
+        li.appendChild(context);
+      }
       el.haDiagnosticsList.appendChild(li);
     }
   }
@@ -545,7 +592,15 @@ function isStackedLayout() {
   return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1100px)").matches;
 }
 
+// The area widgets are placed on: the screen without the top bar and the navigation bar.
+function renderCanvasSize() {
+  if (!el.canvasSize) return;
+  el.canvasSize.textContent = t("layout.canvas.size", { w: CANVAS_WIDTH, h: CANVAS_HEIGHT });
+  el.canvasSize.title = t("layout.canvas.size_hint");
+}
+
 function updateCanvasScale() {
+  renderCanvasSize();
   if (!el.canvas || !el.canvasWrap) return;
   el.canvasStage = el.canvasStage || document.getElementById("canvasStage");
   const stage = el.canvasStage;
@@ -558,13 +613,69 @@ function updateCanvasScale() {
   const availableW = Math.max(240, el.canvasWrap.clientWidth - paddingX);
   // Side by side the canvas must fit the window height; stacked (max-width 1100px) the page scrolls, so only the width limits it.
   const stacked = isStackedLayout();
-  const availableH = stacked ? Infinity : Math.max(220, window.innerHeight - wrapRect.top - paddingY - 24);
-  const nextScale = Math.max(0.35, Math.min(1, availableW / CANVAS_WIDTH, availableH / CANVAS_HEIGHT));
+  const availableH = stacked ? Infinity : Math.max(220, window.innerHeight - wrapRect.top - paddingY - 24 -
+    (document.getElementById("canvasViewSwitch")?.offsetHeight || 0));
+  // Stacked on a phone the whole canvas fits the width (a clipped canvas hides tiles without a hint); beside the
+  // sidebar the preview never shrinks below 35 %, the canvas scrolls instead.
+  // The panel's bars (js/device-bars.js) sit around the canvas and take no part in its coordinates.
+  const barH = deviceBarsEnabled() ? DEVICE_BAR_H : 0;
+  const viewH = CANVAS_HEIGHT + 2 * barH;
+  const nextScale = Math.min(1, availableW / CANVAS_WIDTH, availableH / viewH);
+  const scale = stacked ? nextScale : Math.max(0.35, nextScale);
 
-  editor.canvasScale = nextScale;
-  stage.style.width = `${Math.ceil(CANVAS_WIDTH * nextScale)}px`;
-  stage.style.height = `${Math.ceil(CANVAS_HEIGHT * nextScale)}px`;
+  editor.canvasScale = scale;
+  stage.style.width = `${Math.ceil(CANVAS_WIDTH * scale)}px`;
+  stage.style.height = `${Math.ceil(viewH * scale)}px`;
   el.canvas.style.width = `${CANVAS_WIDTH}px`;
   el.canvas.style.height = `${CANVAS_HEIGHT}px`;
-  el.canvas.style.setProperty("--canvas-scale", String(nextScale));
+  el.canvas.style.top = `${barH * scale}px`;
+  stage.style.setProperty("--canvas-scale", String(scale));
+  const nav = document.getElementById("deviceNavbar");
+  if (nav) nav.style.top = `${(barH + CANVAS_HEIGHT) * scale}px`;
 }
+
+// Modal overlays (entity picker, add tile, room import): Escape closes the topmost one, Tab stays inside it and
+// closing returns the focus to what opened it. Each overlay is a div.modal-overlay with role="dialog".
+const modalStack = [];
+const MODAL_FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])';
+
+function modalFocusable(overlay) {
+  return [...overlay.querySelectorAll(MODAL_FOCUSABLE)].filter((node) => {
+    const collapsed = node.parentElement?.closest("details:not([open])");
+    return !node.closest(".hidden, [hidden]") && (!collapsed || collapsed.firstElementChild === node);
+  });
+}
+
+function modalOpen(overlay, onEscape, anchor = document.activeElement) {
+  if (!overlay) return;
+  overlay.classList.remove("hidden");
+  const known = modalStack.findIndex((entry) => entry.overlay === overlay);
+  if (known >= 0) modalStack.splice(known, 1);
+  modalStack.push({ overlay, onEscape, anchor });
+}
+
+function modalClose(overlay) {
+  if (!overlay) return;
+  overlay.classList.add("hidden");
+  const index = modalStack.findIndex((entry) => entry.overlay === overlay);
+  if (index < 0) return;
+  const [{ anchor }] = modalStack.splice(index, 1);
+  if (anchor && anchor.isConnected && typeof anchor.focus === "function") anchor.focus({ preventScroll: true });
+}
+
+function modalKeydown(event) {
+  const top = modalStack[modalStack.length - 1];
+  if (!top || top.overlay.classList.contains("hidden")) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    top.onEscape();
+  } else if (event.key === "Tab") {
+    const controls = modalFocusable(top.overlay);
+    if (!controls.length) return;
+    const index = controls.indexOf(document.activeElement);
+    const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+    event.preventDefault();
+    controls[next].focus();
+  }
+}
+document.addEventListener("keydown", modalKeydown);

@@ -53,6 +53,7 @@ typedef struct {
     char forecast_day_6_entity_id[APP_MAX_ENTITY_ID_LEN];
     char forecast_day_7_entity_id[APP_MAX_ENTITY_ID_LEN];
     float solar_forecast_bar_max_kwh;
+    float solar_forecast_baseline_kwh;
     char solar_forecast_bar_orientation[APP_MAX_UI_OPTION_LEN];
     char slider_direction[APP_MAX_UI_OPTION_LEN];
     char slider_accent_color[APP_MAX_COLOR_STR_LEN];
@@ -132,6 +133,7 @@ typedef struct {
     char forecast_day_6_entity_id[APP_MAX_ENTITY_ID_LEN];
     char forecast_day_7_entity_id[APP_MAX_ENTITY_ID_LEN];
     float solar_forecast_bar_max_kwh;
+    float solar_forecast_baseline_kwh;
     char solar_forecast_bar_orientation[APP_MAX_UI_OPTION_LEN];
     char slider_direction[APP_MAX_UI_OPTION_LEN];
     char slider_accent_color[APP_MAX_COLOR_STR_LEN];

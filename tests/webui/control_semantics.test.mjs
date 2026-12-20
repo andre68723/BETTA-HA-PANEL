@@ -19,6 +19,31 @@ test("media primary stays accented across playback states while one-shot control
   }
 });
 
+test("media transport follows the advertised action and current playback state", () => {
+  const { run, fn } = loadEditor();
+  const widget = { type: "media_player", entity_id: "media_player.test", rect: { w: 300, h: 300 } };
+  const render = fn("tilePreviewMarkup");
+  const cases = [
+    ["playing", 1 | 32, false, true, true],
+    ["playing", 16384, false, false, false],
+    ["paused", 16384 | 16, true, true, false],
+    ["idle", 16384 | 32, false, true, false],
+    ["off", 16384 | 32, false, false, false],
+    ["buffering", 16384 | 32, false, false, false],
+    ["playing", 0, false, false, false],
+    ["unavailable", 1 | 16 | 32, false, false, false],
+    ["idle", null, true, true, true],
+  ];
+  for (const [state, features, previous, primary, next] of cases) {
+    run(`editor.states.set("media_player.test", "${state}"); editor.stateMeta.set("media_player.test", {supported_features: ${features}});`);
+    const html = render(widget);
+    const message = `${state} with features ${features}`;
+    assert.ok(html.includes(`class="control-${previous ? "action" : "disabled"}">\u23EE`), message);
+    assert.ok(html.includes(`class="tp-primary control-${primary ? "primary" : "disabled"}"`), message);
+    assert.ok(html.includes(`class="control-${next ? "action" : "disabled"}">\u23ED`), message);
+  }
+});
+
 test("vacuum modes stay neutral and the primary follows cleaning, pause and return", () => {
   const { run, fn } = loadEditor();
   const widget = { type: "vacuum_tile", entity_id: "vacuum.test", tertiary_entity_id: "select.mode", rect: { w: 300, h: 300 } };

@@ -21,7 +21,7 @@ typedef struct {
 
 static const widget_type_info_t s_types[] = {
     /* type              min_w       min_h       max_w       max_h       domains */
-    {"air_quality_tile", {280, 220, CBW, CBH}, "sensor"},
+    {"air_quality_tile", {280, 150, CBW, CBH}, "sensor"}, /* 220 with a rating or window row */
     {"sensor",          {120,  80,  CBW,        CBH},       "sensor|binary_sensor"},
     {"button",          {100,  100, 480, 320}, "switch|media_player"},
     {"slider",          {100,         100, CBW,        CBH},       "*"},

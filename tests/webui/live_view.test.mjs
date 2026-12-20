@@ -264,3 +264,87 @@ test("local: unavailable until the local startup enabled it, then always uses th
   assert.equal(run("liveView.load"), null);
   assert.equal(run("log.fetches.every(([url]) => url !== '/api/screenshot.jpg')"), true);
 });
+
+function paged(options) {
+  const run = setup(options);
+  run(`
+    editor.layout = { pages: [{ id: "p1", title: "Living" }, { id: "p2", title: "Office" }, { id: "p3", title: "Energy" }] };
+    savedLayoutSnapshot = JSON.stringify(editor.layout);
+    globalThis.fireTimers = (ms) => { for (const [id, timer] of [...log.timers]) if (timer.ms === ms) { log.timers.delete(id); timer.fn(); } };
+    globalThis.sent = () => log.fetches.map(([url, options]) => url === "/api/navigate" ? JSON.parse(options.body).page : url);
+  `);
+  return run;
+}
+
+test("paging wraps around, counts from the selected page and loads only the last of rapid presses", async () => {
+  const run = paged();
+  run("liveViewStep(-1)"); // from p1 back to the last page
+  assert.equal(run("liveViewPageName()"), "Energy");
+  run("liveViewStep(1); liveViewStep(1)");
+  assert.equal(run("liveViewPageName()"), "Office");
+  assert.equal(run("log.fetches.length"), 0);
+  run("fireTimers(250)");
+  await tick();
+  assert.equal(run("JSON.stringify(sent())"), JSON.stringify(["p2"]));
+  run(`pending[0].resolve(${ok()})`);
+  await tick();
+  run("fireTimers(600)");
+  await tick();
+  assert.equal(run("sent()[1]"), "/api/screenshot.jpg");
+});
+
+test("paging drops the answer for an earlier page and sends the switches in order", async () => {
+  const run = paged();
+  run("liveViewStep(1); fireTimers(250)");
+  await tick();
+  run("liveViewStep(1); fireTimers(250)"); // p2's switch is still unanswered
+  await tick();
+  assert.equal(run("JSON.stringify(sent())"), JSON.stringify(["p2"]));
+  run(`pending[0].resolve(${ok()})`);
+  await tick();
+  await tick();
+  assert.equal(run("JSON.stringify(sent())"), JSON.stringify(["p2", "p3"])); // no picture of p2
+  run(`pending[1].resolve(${ok()})`);
+  await tick();
+  run("fireTimers(600)");
+  await tick();
+  run(`pending[2].resolve(${ok()})`);
+  await tick();
+  run("log.decodes[0].resolve()");
+  await tick();
+  assert.equal(run("liveView.current.url"), "blob:0");
+  assert.equal(run("liveView.load"), null);
+});
+
+test("paging: a refused switch is reported and no picture is taken", async () => {
+  const run = paged();
+  run("liveViewStep(1); fireTimers(250)");
+  await tick();
+  run(`pending[0].resolve(${fail(503)})`);
+  await tick();
+  await tick();
+  assert.equal(run("log.fetches.length"), 1);
+  assert.equal(run("liveView.load"), null);
+});
+
+test("paging in the local editor renders the page without switching a panel", async () => {
+  const run = paged({ local: true });
+  run('liveView.localConfig = { variant: "panel4" }; liveViewStep(1); fireTimers(250)');
+  await tick();
+  assert.equal(run("log.fetches[0][0]"), "/api/local/simulator");
+  assert.equal(run("JSON.parse(log.fetches[0][1].body).page_id"), "p2");
+  assert.equal(run("log.fetches.length"), 1);
+});
+
+test("paging keys leave selects and modified arrows alone", () => {
+  const run = paged();
+  run(`
+    globalThis.press = (key, extra = {}) => { let prevented = false;
+      liveViewKeydown({ key, target: { tagName: "BUTTON" }, preventDefault() { prevented = true; }, ...extra }); return prevented; };
+  `);
+  assert.equal(run('press("ArrowRight", { target: { tagName: "SELECT" } })'), false);
+  assert.equal(run('press("ArrowRight", { altKey: true })'), false);
+  assert.equal(run("liveView.pageId"), null);
+  assert.equal(run('press("ArrowRight")'), true);
+  assert.equal(run("liveView.pageId"), "p2");
+});

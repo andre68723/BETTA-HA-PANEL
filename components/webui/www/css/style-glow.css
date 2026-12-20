@@ -6,11 +6,12 @@
  * rules that exist for this style belong here, so removing the style removes the file.
  */
 
-/* Glow: rounded, slightly raised cards: light-to-dark gradient and a soft drop shadow. */
+/* Glow: rounded, slightly raised cards: light-to-dark gradient and a soft shade along the lower edge. The shadow is inset:
+ * tiles sit edge to edge, and one cast outside falls on the tile below and looks like an overlap. */
 body[data-ui-style="glow"] #canvas .widget-box {
   border-radius: 20px;
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.18));
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 -4px 10px rgba(0, 0, 0, 0.25);
 }
 body[data-ui-style="glow"] #canvas .tp-datetime b { color: var(--pv-text); }
 

@@ -13,4 +13,5 @@
 #include "settings/runtime_settings.h"
 
 /* True when a setting that only takes effect at boot differs between `before` and `after`. */
+bool settings_wifi_need_restart(const runtime_settings_t *before, const runtime_settings_t *after);
 bool settings_need_restart(const runtime_settings_t *before, const runtime_settings_t *after);

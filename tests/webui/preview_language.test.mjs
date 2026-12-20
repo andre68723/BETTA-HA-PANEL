@@ -27,6 +27,15 @@ test("previews show no German sample text in the English editor, and German ones
   assert.match(render("contact_tile", { w: 180, h: 70 }), /Offen/);
 });
 
+test("Sonos status uses the editor language", () => {
+  const { fn, run } = loadEditor();
+  const widget = { type: "sonos_favorites", title: "Sonos", entity_id: "media_player.test", rect: { w: 340, h: 360 } };
+  run("editor.states.set('media_player.test', 'playing'); editor.i18nMap = WEB_I18N_BUILTIN.de;");
+  assert.match(fn("sonosFavoritesPreviewMarkup")(widget), /sonos-preview-meta">spielt</);
+  run("editor.i18nMap = WEB_I18N_BUILTIN.en;");
+  assert.match(fn("sonosFavoritesPreviewMarkup")(widget), /sonos-preview-meta">playing</);
+});
+
 test("the media player preview drops the cover where the panel does", () => {
   const { fn, run } = loadEditor();
   run(`editor.i18nMap=WEB_I18N_BUILTIN.en;`);

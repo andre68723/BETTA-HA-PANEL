@@ -21,8 +21,9 @@
   --line-strong: #b4c3d2;
   --text: #15202b;
   --text-2: #33465a;
-  --muted: #5b6f84;
-  --accent: #0b7fbf;
+  --muted: #4a5d70;
+  --accent: #0a74ad;
+  --status-error: #b42330;
   --panel: #ffffff;
   --panel-2: #e4ebf2;
   --overlay-0: rgba(0, 0, 0, 0.03);
@@ -30,14 +31,22 @@
   --overlay-2: rgba(0, 0, 0, 0.08);
   --overlay-3: rgba(0, 0, 0, 0.14);
   --grid: rgba(0, 0, 0, 0.08);
+  --code-bg: #f3f6f9;
+  --code-text: #17242f;
 }
 :root[data-theme="light"] body {
-  background: radial-gradient(circle at 80% 10%, #ffffff 0%, var(--bg) 60%);
+  background: var(--bg);
 }
 :root[data-theme="light"] .btn.tab.active,
 :root[data-theme="light"] .btn.primary,
-:root[data-theme="light"] .btn.primary * {
+:root[data-theme="light"] .btn.primary *,
+:root[data-theme="light"] .btn.danger {
   color: #ffffff;
+}
+/* The theme preview wrap carries the dark tokens: its caption needs dark text while the wrap is transparent on the light
+ * page (editor closed) and keeps the light text on the dark panel it gets while the colour editor is open. */
+:root[data-theme="light"] .form:not(:has(#settingsThemeEditor[open])) #settingsThemePreviewLabel {
+  color: #33465a;
 }
 :root[data-theme="light"] .settings-nav-btn.active {
   background: #dcecf8;
@@ -330,6 +339,10 @@ input[type="time"] {
   margin-top: 0;
 }
 
+/* Skip link: the first Tab stop, visible only while it has the focus. */
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 1000; padding: 8px 14px; border-radius: 8px; background: var(--surf-3); color: var(--text);
+  border: 2px solid var(--accent); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -496,7 +509,6 @@ input[type="time"] {
   margin: 4px 0 10px;
   padding: 10px 12px;
   border: 1px solid #b8741f;
-  border-left-width: 4px;
   border-radius: 8px;
   background: rgba(184, 116, 31, 0.14);
   color: var(--text);
@@ -584,6 +596,7 @@ input[type="time"] {
 .entity-first-row * { text-align: left; }
 .entity-first-text { display: flex; flex-direction: column; min-width: 0; }
 .entity-first-text span { opacity: 0.7; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; }
+.entity-first-text span.entity-picker-context { opacity: 1; font-size: 11px; }
 .entity-first-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .entity-first-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid #4e6a84; background: linear-gradient(180deg, #3a566f, #1a2c3d); color: inherit; font-size: 0.85em; cursor: pointer; }
 .entity-first-chip:hover { border-color: #4e9ff5; }
@@ -699,6 +712,62 @@ input[type="time"] {
 
 /* Tiles that overlap cover each other on the panel (overlappingWidgetIds() in js/canvas.js). */
 #canvas .widget-box.overlapping { outline: 3px dashed var(--danger); outline-offset: -3px; }
+/* Editing marks. Tiles touch each other, so every mark is drawn inside its tile, above the content and with a dark seam
+ * on both sides of the colour for light and dark palettes. A tile reached with the keyboard (Tab selects it, arrows move
+ * it, Alt+arrows resize it) shows the focus colour inside the selection colour. An empty tile stays behind the tiles
+ * placed on it, so its marks are a separate layer (.empty-tile-ring) above them. */
+#canvas {
+  --mark-seam: rgba(0, 0, 0, 0.65);
+  --mark-selected: inset 0 0 0 1px var(--mark-seam), inset 0 0 0 3px #ffd05e, inset 0 0 0 4px var(--mark-seam);
+  --mark-moving: inset 0 0 0 1px var(--mark-seam), inset 0 0 0 3px #67c5ff, inset 0 0 0 4px var(--mark-seam);
+  --mark-focus: inset 0 0 0 1px var(--mark-seam), inset 0 0 0 4px var(--accent), inset 0 0 0 5px var(--mark-seam);
+  --mark-focus-selected: inset 0 0 0 1px var(--mark-seam), inset 0 0 0 3px #ffd05e, inset 0 0 0 4px var(--mark-seam),
+    inset 0 0 0 6px var(--accent), inset 0 0 0 7px var(--mark-seam);
+}
+#canvas .widget-box { z-index: 10; }
+#canvas .widget-box.empty-tile { z-index: 1; }
+#canvas .widget-box:focus { outline: none; }
+#canvas .widget-box:is(.selected, .dragging, .resizing, :focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  pointer-events: none;
+}
+#canvas .widget-box.selected::after { box-shadow: var(--mark-selected); }
+#canvas .widget-box:focus-visible::after { box-shadow: var(--mark-focus); }
+#canvas .widget-box.selected:focus-visible::after { box-shadow: var(--mark-focus-selected); }
+#canvas .widget-box:is(.dragging, .resizing)::after { box-shadow: var(--mark-moving); }
+/* The dashed overlap warning moves further in, so the marks do not cover it. */
+#canvas .widget-box.overlapping:is(.selected, :focus-visible) { outline-offset: -8px; }
+#canvas .widget-box.overlapping.selected:focus-visible { outline-offset: -11px; }
+#canvas .empty-tile-ring { display: none; position: absolute; z-index: 12; border-radius: 10px; pointer-events: none; }
+body[data-ui-style="flat"] #canvas .empty-tile-ring { border-radius: 8px; }
+body[data-ui-style="matte"] #canvas .empty-tile-ring { border-radius: 12px; }
+#canvas .widget-box.empty-tile:is(.selected, :focus-visible) + .empty-tile-ring { display: block; }
+#canvas .widget-box.empty-tile.selected + .empty-tile-ring { box-shadow: var(--mark-selected); }
+#canvas .widget-box.empty-tile:focus-visible + .empty-tile-ring { box-shadow: var(--mark-focus); }
+#canvas .widget-box.empty-tile.selected:focus-visible + .empty-tile-ring { box-shadow: var(--mark-focus-selected); }
 
 /* Weather view rows that do not apply to the chosen view stay visible but greyed out. */
 .is-inactive { opacity: .45; }
+
+/* Touch screens: every control of the editor chrome is at least 44 px high; checkbox rows count with their label.
+ * The canvas tiles are previews and stay as the panel draws them. */
+@media (pointer: coarse) {
+  #editorShell :is(button, select, summary, .btn, .mini-page-btn, .settings-nav-btn, .skip-link,
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"])) {
+    min-height: 44px;
+  }
+  #editorShell :is(button, summary):not(.mini-page-btn, .btn.tab, .settings-nav-btn, .widget-actions-toggle) { min-width: 44px; }
+  #editorShell :is(button, summary, .mini-page-btn, .settings-nav-btn) { display: inline-flex; align-items: center; justify-content: center; }
+  #editorShell .settings-nav-btn { justify-content: flex-start; }
+  #editorShell label:has(> input[type="checkbox"], > input[type="radio"]) { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+  #canvas :is(button, summary, select, input) { min-height: 0; min-width: 0; }
+}
+
+/* A user who asks for less motion gets none: transitions and animations end at once. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}

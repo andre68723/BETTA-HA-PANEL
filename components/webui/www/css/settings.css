@@ -48,6 +48,11 @@
   min-width: 0;
 }
 
+#provWifiScanResults {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .settings-upload-row > .field-xs {
   flex: 0 0 130px;
 }
@@ -296,3 +301,30 @@
   display: grid;
   gap: 4px;
 }
+
+/* Theme editor open: the preview stays in view while the swatches scroll under it. */
+.form:has(#settingsThemeEditor[open]) .theme-preview-wrap {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--panel, #111f2e);
+}
+.form:has(#settingsThemeEditor[open]) .theme-preview-wrap canvas { max-width: 260px; }
+
+/* The settings Save stays reachable on a long page. */
+section:has(> #settingsActionsHeading) {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding-bottom: 8px;
+  background: var(--panel, #111f2e);
+}
+
+/* The hex value beside each theme colour: the swatch alone hides it. */
+.theme-hex { margin-left: 4px; color: var(--muted); font-size: 12px; }
+
+/* Hint text above a form and the examples box below a status line keep a gap instead of touching their neighbours. */
+#settingsMqttAboutText { margin-bottom: 8px; }
+#settingsMqttExampleBox { margin-top: 12px; }

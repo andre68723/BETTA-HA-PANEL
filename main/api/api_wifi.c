@@ -149,7 +149,13 @@ esp_err_t api_wifi_scan_get_handler(httpd_req_t *req)
 {
     wifi_mgr_scan_result_t results[WIFI_SCAN_MAX_RESULTS] = {0};
     size_t count = 0;
-    esp_err_t scan_err = wifi_mgr_scan(results, WIFI_SCAN_MAX_RESULTS, &count);
+    char query[32] = {0};
+    char country[APP_WIFI_COUNTRY_CODE_MAX_LEN] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "country", country, sizeof(country)) != ESP_OK) {
+        country[0] = '\0';
+    }
+    esp_err_t scan_err = wifi_mgr_scan(country, results, WIFI_SCAN_MAX_RESULTS, &count);
     if (scan_err != ESP_OK) {
         return send_scan_error(req, scan_err);
     }

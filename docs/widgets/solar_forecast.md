@@ -27,11 +27,13 @@ Sensors that forecast the solar production per day, for example from **[Solcast 
 | Optional entities | only configured roles are shown; Add assignment offers the next free day, so days are filled in order and an entity is used once; × removes the last day |
 | Bar orientation | horizontal or vertical |
 | Bar max (kWh) | the value of a full bar |
+| Baseline consumption (kWh/day) | a value you set, for example the home's daily use without car charging; empty or 0 is off |
 | Line up days with the weather tile | vertical bars only: the columns use the weather forecast's day grid, so a solar tile with the same left edge, width and day count puts each day under its weather day |
 
 ## On the panel
 
 - Today's row carries two readings: its bar and value are the day's total (**Today forecast**); the part still to come (**Remaining today**) is the bright start of the bar over the dimmed total, so the dimmed end reads as already produced. This needs both sensors; in the example 25 of 55 kWh are still to come.
+- With a baseline consumption, a dashed line across the bars marks that value and the numbers of the days above it are green: days on which surplus may be left, for example to charge a car. The header shows **Baseline N kWh** where it fits beside the name. The panel does not measure or calculate this value. With a fixed **Bar max** below the baseline there is no line.
 - Tap today's bar to see a compact **Solar forecast today** popup with **Total** and **Remaining**. Future days do not open a popup. It closes with **×** or after a minute.
 
 ## Variants

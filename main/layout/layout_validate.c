@@ -325,6 +325,7 @@ static bool validate_widget(cJSON *widget, const char *known_widget_ids, size_t 
     cJSON *forecast_day_7_entity_id = cJSON_GetObjectItemCaseSensitive(widget, "forecast_day_7_entity_id");
     cJSON *solar_forecast_bar_max_kwh = cJSON_GetObjectItemCaseSensitive(widget, "solar_forecast_bar_max_kwh");
     cJSON *solar_forecast_bar_orientation = cJSON_GetObjectItemCaseSensitive(widget, "solar_forecast_bar_orientation");
+    cJSON *solar_forecast_baseline_kwh = cJSON_GetObjectItemCaseSensitive(widget, "solar_forecast_baseline_kwh");
     cJSON *gauge_min = cJSON_GetObjectItemCaseSensitive(widget, "gauge_min");
     cJSON *gauge_max = cJSON_GetObjectItemCaseSensitive(widget, "gauge_max");
     cJSON *gauge_bar_style = cJSON_GetObjectItemCaseSensitive(widget, "gauge_bar_style");
@@ -909,6 +910,14 @@ static bool validate_widget(cJSON *widget, const char *known_widget_ids, size_t 
                 cJSON_IsString(id) ? id->valuestring : "?");
             layout_validation_add(result, msg);
         }
+        if (solar_forecast_baseline_kwh != NULL &&
+            (!cJSON_IsNumber(solar_forecast_baseline_kwh) ||
+             solar_forecast_baseline_kwh->valuedouble < 0.0 ||
+             solar_forecast_baseline_kwh->valuedouble > 100000.0)) {
+            snprintf(msg, sizeof(msg), "widget %s: solar_forecast_baseline_kwh must be a positive number",
+                cJSON_IsString(id) ? id->valuestring : "?");
+            layout_validation_add(result, msg);
+        }
         if (solar_forecast_bar_orientation != NULL &&
             (!cJSON_IsString(solar_forecast_bar_orientation) || solar_forecast_bar_orientation->valuestring == NULL ||
              !is_valid_solar_forecast_bar_orientation(solar_forecast_bar_orientation->valuestring))) {
@@ -1242,6 +1251,7 @@ static bool validate_widget(cJSON *widget, const char *known_widget_ids, size_t 
             const cJSON *look = cJSON_GetObjectItemCaseSensitive(widget, "style_variant");
             widget_size_limits_t limits = widget_size_limits_for(cJSON_IsString(type) ? type->valuestring : NULL,
                                                                  cJSON_IsString(look) ? look->valuestring : NULL);
+            layout_widget_content_limits(widget, &limits);
             /* A weather tile that can show the forecast days needs the room of the forecast tile. */
             const cJSON *days_view = cJSON_GetObjectItemCaseSensitive(widget, "weather_view");
             if (cJSON_IsString(type) && strcmp(type->valuestring, "weather_tile") == 0 &&

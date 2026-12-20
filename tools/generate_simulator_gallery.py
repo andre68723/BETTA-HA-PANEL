@@ -177,8 +177,14 @@ def render_images(spec, fixture, output_dir, variant="panel4"):
                 if "1 widget(s) rendered, 0 skipped" not in output:
                     raise RuntimeError(f"Incomplete render of {page['id']} {style}: {output}")
                 w, h = widget["rect"]["w"], widget["rect"]["h"]
+                x, y = TILE_X, TOP_BAR_H + TILE_Y
+                if style == "glass":
+                    # The page frame offsets the card. Crop to its drawn bounds so the full rim is visible.
+                    with layout.open(encoding="utf-8") as dump:
+                        card = json.loads(dump.readline())
+                    x, y = card["x1"], card["y1"]
                 with Image.open(bmp) as full:
-                    full.crop((TILE_X, 60 + TILE_Y, TILE_X + w, 60 + TILE_Y + h)).save(
+                    full.crop((x, y, x + w, y + h)).save(
                         output_dir / f"{widget['id']}_{style}.png")
                 count += 1
         if variant == "panel4":

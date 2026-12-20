@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -13,6 +14,7 @@ typedef enum {
     HA_WS_EVENT_DISCONNECTED,
     HA_WS_EVENT_TEXT,
     HA_WS_EVENT_ERROR,
+    HA_WS_EVENT_CLOSED,
 } ha_ws_event_type_t;
 
 typedef struct {
@@ -28,6 +30,7 @@ typedef struct {
     int tls_cert_flags;
     int ws_handshake_status_code;
     int sock_errno;
+    int close_status_code; /* CLOSED only: 0 without a status, 1006 for an abnormal close. */
 } ha_ws_event_t;
 
 typedef void (*ha_ws_event_cb_t)(const ha_ws_event_t *event, void *user_ctx);

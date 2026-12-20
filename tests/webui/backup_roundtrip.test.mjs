@@ -34,6 +34,7 @@ function reportedKeys() {
 const NOT_BACKED_UP = new Set([
   "wifi.password_set", "wifi.configured", "wifi.connected", "wifi.setup_ap_active", "wifi.setup_ap_ssid", "wifi.rssi_dbm",
   "wifi.connected_bssid", "wifi.connected_channel", "wifi.scan_supported",
+  "wifi.static_ipv4_trial", "wifi.ipv4_address",
   "ha.access_token_set", "ha.configured", "ha.connected", "ha.auth",
   "mqtt.password_set", "mqtt.configured", "mqtt.connected", "mqtt.command_topic",
   "device.id", "device.name", // the id and name derive from the room
@@ -64,6 +65,19 @@ test("every setting the panel reports comes back through the backup", () => {
   assert.deepEqual(missing, [], `settings the backup drops: ${missing.join(", ")}`);
   assert.equal(backup.ui.text_step, 2);
   assert.equal(backup.ota.auto_install, true);
+});
+
+test("portable backups omit the panel's fixed IPv4 address and live addressing status", () => {
+  const { run } = loadEditor();
+  const settings = { wifi: {
+    ssid: "home",
+    static_ipv4: { ip: "192.168.10.32", netmask: "255.255.255.0", gateway: "192.168.10.1", dns: "192.168.10.1" },
+    static_ipv4_trial: true,
+    ipv4_address: "192.168.10.32",
+  } };
+  const backup = JSON.parse(run(`JSON.stringify(settingsForBackup(${JSON.stringify(settings)}))`));
+  assert.equal(backup.wifi.ssid, "home");
+  for (const key of ["static_ipv4", "static_ipv4_trial", "ipv4_address"]) assert.equal(key in backup.wifi, false);
 });
 
 test("a panel without update support gets no ota section back", () => {

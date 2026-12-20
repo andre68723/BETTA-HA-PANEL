@@ -112,8 +112,46 @@ static void expect_old(void)
     assert(strcmp(s.ha_ws_url,"ws://old/api") == 0); assert(strcmp(s.ha_access_token,"old-token") == 0);
     assert(strcmp(s.wifi_password,"old-wifi") == 0); assert(strcmp(s.mqtt_password,"old-mqtt") == 0);
 }
+static void test_static_ipv4_trial(void)
+{
+    baseline();
+    runtime_settings_t settings;
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(settings.wifi_ipv4.ip == 0 && !settings.wifi_ipv4_pending);
+
+    const wifi_ipv4_t fixed = {0xc0a80120, 0xffffff00, 0xc0a80101, 0x01010101};
+    settings.wifi_ipv4 = fixed;
+    settings.wifi_ipv4_pending = true;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(settings.wifi_ipv4_pending && wifi_ipv4_equal(&settings.wifi_ipv4, &fixed));
+
+    wifi_ipv4_t candidate = {0};
+    fail_public_write = true;
+    assert(!runtime_settings_take_static_ipv4_trial(&settings, &candidate));
+    assert(candidate.ip == 0 && settings.wifi_ipv4.ip == 0);
+    fail_public_write = false;
+    assert(runtime_settings_load(&settings) == ESP_OK && settings.wifi_ipv4_pending);
+    assert(runtime_settings_take_static_ipv4_trial(&settings, &candidate));
+    assert(wifi_ipv4_equal(&candidate, &fixed));
+
+    /* An interrupted or unconfirmed trial boots on DHCP with the same Wi-Fi credentials. */
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(settings.wifi_ipv4.ip == 0 && !settings.wifi_ipv4_pending);
+    assert(strcmp(settings.wifi_ssid, "old") == 0 && strcmp(settings.wifi_password, "old-wifi") == 0);
+    assert(!runtime_settings_take_static_ipv4_trial(&settings, &candidate));
+
+    /* Confirmation saves an address without arming another trial. */
+    settings.wifi_ipv4 = candidate;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(wifi_ipv4_equal(&settings.wifi_ipv4, &fixed) && !settings.wifi_ipv4_pending);
+    assert(!runtime_settings_take_static_ipv4_trial(&settings, &candidate));
+}
+
 int main(void)
 {
+    test_static_ipv4_trial();
     runtime_settings_t next = changed(), loaded;
     unsigned cases = 0;
     for (unsigned fault = 1; fault <= 17; ++fault) {

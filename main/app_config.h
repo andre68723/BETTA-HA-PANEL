@@ -150,7 +150,7 @@
 #define APP_HA_LIGHT_DISCOVERY_MAX_DEVICES 256
 #define APP_HA_DISCOVERY_ID_MAX_LEN 48
 #define APP_HA_DISCOVERY_DOMAIN_MAX_LEN 24 /* "alarm_control_panel" is 19 characters */
-#define APP_HA_DISCOVERY_SEARCH_MAX_LEN 64
+#define APP_HA_DISCOVERY_SEARCH_MAX_LEN APP_MAX_ENTITY_ID_LEN
 /* Disable only the raw HA registry WS discovery by default; the light picker stays enabled via template pages. */
 #define APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED 0
 /* Default discovery path: HA renders compact light pages server-side; the panel fetches them one by one. */

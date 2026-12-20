@@ -18,6 +18,13 @@ static const char *text(const cJSON *obj, const char *key)
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
     return cJSON_IsString(v) ? v->valuestring : "";
 }
+void layout_widget_content_limits(const cJSON *widget, widget_size_limits_t *limits)
+{
+    if (!strcmp(text(widget, "type"), "air_quality_tile") &&
+        (text(widget, "native_rating_entity_id")[0] || text(widget, "window_entity_id")[0]) && limits->min_h < 220) {
+        limits->min_h = 220;
+    }
+}
 widget_size_limits_t layout_orientation_widget_limits(const char *type, const char *style, bool portrait)
 {
     widget_size_limits_t l = widget_size_limits_for(type, style);
@@ -30,7 +37,9 @@ widget_size_limits_t layout_orientation_widget_limits(const char *type, const ch
 }
 static widget_size_limits_t limits(const cJSON *widget, bool portrait)
 {
-    return layout_orientation_widget_limits(text(widget, "type"), text(widget, "style_variant"), portrait);
+    widget_size_limits_t l = layout_orientation_widget_limits(text(widget, "type"), text(widget, "style_variant"), portrait);
+    layout_widget_content_limits(widget, &l);
+    return l;
 }
 bool layout_orientation_rect_valid(const cJSON *widget, const cJSON *rect, bool portrait)
 {

@@ -38,3 +38,26 @@ test("dismissing the missing-entity banner hides it across reloads until the set
   await reloaded("loadHaDiagnostics()");
   assert.equal(reloaded("el.haDiagnosticsBanner.hidden"), false);
 });
+
+test("missing entity rows name every affected page and widget, including house rooms", async () => {
+  const run = setup();
+  run(`
+    missing = ['button.printer_pause', 'sensor.meter_in', 'sensor.unmapped'];
+    editor.layout = { pages: [
+      { id: 'devices', title: 'Geräte', widgets: [
+        { id: 'printer', title: 'a1', type: 'bambu_printer', pause_entity_id: missing[0] },
+        { id: 'meter', title: '', entity_id: missing[1], sensor_entities: [missing[1]] },
+      ] },
+      { id: 'house', title: 'Haus', type: 'house_dashboard', house: {
+        rooms: [{name:'Küche', room_entities: [missing[1]]}]
+      } },
+    ] };
+  `);
+  await run("loadHaDiagnostics()");
+  const lines = run("el.haDiagnosticsList.children.map(row => row.children.map(line => line.textContent))");
+  assert.deepEqual(JSON.parse(JSON.stringify(lines)), [
+    ["button.printer_pause", "Geräte → a1"],
+    ["sensor.meter_in", "Geräte → meter", "Haus → Küche"],
+    ["sensor.unmapped"],
+  ]);
+});

@@ -74,6 +74,27 @@ Close a card with its close button or by tapping outside it. Connections are con
 [web editor](editor.md#settings); MQTT is described under [Notifications](notifications.md).
 The cards grow with the text size. Long values wrap, and details can scroll when they exceed the screen height.
 
+## Sonos alarm
+
+In the Sonos app, open **Settings** (gear icon) → **Alarms** → **Add alarm**. Choose the room and
+set the time, playback source, duration and repeat pattern. Tap **Save**.
+For a single room, turn off **Include grouped rooms**. In the BETTA editor, open
+**Settings → Top bar → Sonos alarm**, enable the control and select the alarm found in Home Assistant.
+The editor shows the matching player and asks you to choose only if Home Assistant returns several
+for the same Sonos device. If you have just created the alarm, use
+**Find Sonos alarms** to refresh the list. Save the settings on each panel where you want the control.
+
+The chip shows the time when the alarm is scheduled for tomorrow. The question mark shows that
+the panel cannot verify the alarm. Tap to see the next calculated occurrence, change the time and
+volume, or turn the Sonos alarm on or off. The popup shows **Repeat** and the configured days.
+Changing the alarm time applies to all those days. Change the repeat days in the Sonos app.
+Wait for **Saved in Sonos** after changing the alarm. Hiding the chip leaves the alarm active in Sonos.
+
+The **Show alarm controls at the scheduled time** option is on by default. It opens a short-lived alarm
+view when it observes the scheduled time pass. The view uses night brightness during night mode.
+**Stop Sonos playback** is offered when the selected, ungrouped player reports playing and supports
+Stop. It stops that playback. **Close** only closes the view. Sonos starts the alarm itself.
+
 ## Crash warning
 
 A yellow warning triangle appears beside the connection chips while the panel retains

@@ -223,6 +223,8 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
     if (cJSON_AddStringToObject(wifi, "ssid", settings->wifi_ssid) == NULL) goto oom;
     if (cJSON_AddStringToObject(wifi, "country_code", settings->wifi_country_code) == NULL) goto oom;
     if (cJSON_AddStringToObject(wifi, "bssid", settings->wifi_bssid) == NULL) goto oom;
+    if (settings->wifi_ipv4.ip != 0 && !wifi_ipv4_add_json(wifi, "static_ipv4", &settings->wifi_ipv4)) goto oom;
+    if (settings->wifi_ipv4_pending && cJSON_AddBoolToObject(wifi, "static_ipv4_pending", true) == NULL) goto oom;
 
     if (cJSON_AddStringToObject(ha, "ws_url", settings->ha_ws_url) == NULL) goto oom;
     if (cJSON_AddBoolToObject(ha, "rest_enabled", settings->ha_rest_enabled) == NULL) goto oom;
@@ -255,6 +257,10 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
     }
     if (cJSON_AddStringToObject(topbar, "weather_entity_id", settings->topbar_weather_entity_id) == NULL) goto oom;
     if (cJSON_AddStringToObject(topbar, "stock_entity_id", settings->topbar_stock_entity_id) == NULL) goto oom;
+    if (cJSON_AddBoolToObject(topbar, "sonos_alarm_visible", settings->topbar_sonos_alarm_visible) == NULL ||
+        cJSON_AddBoolToObject(topbar, "sonos_alarm_wake", settings->topbar_sonos_alarm_wake) == NULL ||
+        cJSON_AddStringToObject(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity) == NULL ||
+        cJSON_AddStringToObject(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player) == NULL) goto oom;
 
     if (cJSON_AddNumberToObject(hardware, "active_brightness", settings->hardware_active_brightness_percent) == NULL) goto oom;
     if (cJSON_AddNumberToObject(hardware, "dim_brightness", settings->hardware_dim_brightness_percent) == NULL) goto oom;
@@ -340,6 +346,11 @@ static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, 
         json_copy_string(wifi, "ssid", out->wifi_ssid, sizeof(out->wifi_ssid));
         json_copy_string(wifi, "country_code", out->wifi_country_code, sizeof(out->wifi_country_code));
         json_copy_string(wifi, "bssid", out->wifi_bssid, sizeof(out->wifi_bssid));
+        if (out->wifi_ssid[0] != '\0' &&
+            wifi_ipv4_from_json(cJSON_GetObjectItemCaseSensitive(wifi, "static_ipv4"), &out->wifi_ipv4) &&
+            out->wifi_ipv4.ip != 0) {
+            json_copy_bool(wifi, "static_ipv4_pending", &out->wifi_ipv4_pending);
+        }
     }
 
     if (cJSON_IsObject(ha)) {
@@ -391,6 +402,10 @@ static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, 
         }
         json_copy_string(topbar, "weather_entity_id", out->topbar_weather_entity_id, sizeof(out->topbar_weather_entity_id));
         json_copy_string(topbar, "stock_entity_id", out->topbar_stock_entity_id, sizeof(out->topbar_stock_entity_id));
+        json_copy_bool(topbar, "sonos_alarm_visible", &out->topbar_sonos_alarm_visible);
+        json_copy_bool(topbar, "sonos_alarm_wake", &out->topbar_sonos_alarm_wake);
+        json_copy_string(topbar, "sonos_alarm_entity", out->topbar_sonos_alarm_entity, sizeof(out->topbar_sonos_alarm_entity));
+        json_copy_string(topbar, "sonos_alarm_player", out->topbar_sonos_alarm_player, sizeof(out->topbar_sonos_alarm_player));
     }
     for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++) {
         topbar_normalize_slot(out->topbar_left_slots[i], sizeof(out->topbar_left_slots[i]));
@@ -496,6 +511,7 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
         return;
     }
     memset(out, 0, sizeof(*out));
+    out->topbar_sonos_alarm_wake = true;
 
     if (!is_placeholder(APP_WIFI_SSID)) {
         strlcpy(out->wifi_ssid, APP_WIFI_SSID, sizeof(out->wifi_ssid));
@@ -673,6 +689,22 @@ esp_err_t runtime_settings_save(const runtime_settings_t *settings)
     err = runtime_settings_save_unlocked(settings);
     xSemaphoreGive(s_settings_lock);
     return err;
+}
+
+bool runtime_settings_take_static_ipv4_trial(runtime_settings_t *settings, wifi_ipv4_t *candidate)
+{
+    if (!settings->wifi_ipv4_pending) return false;
+
+    const wifi_ipv4_t pending = settings->wifi_ipv4;
+    settings->wifi_ipv4 = (wifi_ipv4_t){0};
+    settings->wifi_ipv4_pending = false;
+    esp_err_t err = runtime_settings_save(settings);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG_WIFI, "Static IPv4 trial skipped: could not store DHCP (%s)", esp_err_to_name(err));
+        return false;
+    }
+    *candidate = pending;
+    return true;
 }
 
 esp_err_t runtime_settings_init(void)

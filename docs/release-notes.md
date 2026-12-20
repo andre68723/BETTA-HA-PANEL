@@ -4,6 +4,76 @@
 
 Changes of **this fork**, compared with upstream v0.8.2. The release notes of the original project (v0.8.2 and earlier, by Cpt_Kirk) are kept unchanged in [Upstream release notes](release-notes-upstream.md).
 
+## v0.9.3
+
+Changes since [v0.9.2](#v092).
+
+### Widgets: new and changed
+
+**New** means a type added since v0.9.2; **Changed** means an existing type was updated. No widget type is new in this release.
+
+| Widget | Status | What is new or changed |
+| --- | --- | --- |
+| [Solar forecast](widgets/solar_forecast.md) | <span class="release-status release-status--changed">Changed</span> | An optional value in kWh per day draws a dashed line across the bars, labels it "Baseline N kWh" where there is room and turns the numbers of the days above it green. Set **Baseline consumption (kWh/day)** in the inspector; empty or 0 leaves the tile as before. |
+| [Media player](widgets/media_player.md), [Sonos favorites](widgets/sonos_favorites.md) | <span class="release-status release-status--changed">Changed</span> | Play/Pause, Previous and Next are dimmed when the player cannot perform the action in its current state. The editor preview follows the same rules. Playback states in the Media Player and Sonos Favorites use the selected language. Flat and Matte show the minus and plus buttons beside the volume bar, as Glass and Glow already did. |
+| [Gauge](widgets/gauge.md) | <span class="release-status release-status--changed">Changed</span> | The bar or blocks fill the room between the title row and the row of extra readings, without the 40 px limit. Tiles of one height draw the same bar, with or without extra readings; a tall tile without them leaves their row free. The name in the open segment of a radial gauge shrinks before it is cut ("Charging power" instead of "Charging po..."); the label keeps room for descenders. The unlit blocks and ring track keep at least 2:1 against the card in every theme, and the name keeps clear of the ring's end caps. |
+| [Air quality](widgets/air_quality_tile.md) | <span class="release-status release-status--changed">Changed</span> | The tile can be 150 px high instead of 220, for example to fit a fourth row of tiles; with a device rating or window bound it still needs 220 px. The advice stays; the reading names appear once there is room. |
+| [Weather](widgets/weather_tile.md) | <span class="release-status release-status--changed">Changed</span> | A day name that needs a smaller font ("Heute") stands on the same line as the other names. |
+| [Heating](widgets/heating_tile.md) | <span class="release-status release-status--changed">Changed</span> | The semi-arc tile drops its status line before it touches the ring or the knob. |
+| [Slider](widgets/slider.md) | <span class="release-status release-status--changed">Changed</span> | The value beside or above the bar uses the card's text colour; in the Light theme it was white on white. |
+| [Light](widgets/light_tile.md) | <span class="release-status release-status--changed">Changed</span> | Matte: the wide tile keeps its padding on the right; the switch, value and track no longer run to the tile edge. |
+| [Bambu printer](widgets/bambu_printer.md) | <span class="release-status release-status--changed">Changed</span> | An offline, unavailable or missing printer shows "—" and muted text for the nozzle and bed instead of its last temperatures; at the larger text steps the last-job caption shrinks instead of ending in dots. |
+
+### Panel
+
+- **Fixed IPv4 address:** Wi-Fi setup and **Settings → Network** accept a fixed address, subnet mask, gateway and DNS server. DHCP is the default and resumes if the new address cannot be confirmed in the browser within two minutes.
+- **Wi-Fi country:** the setup page preselects the country from the browser's language region instead of US; without a region, and as the firmware default, it is DE. A saved country stays as it is. The network scan uses the country in the field, before it is saved.
+- **Wi-Fi scan list:** each network name appears once, with the signal of its strongest access point; hidden networks are left out. Choosing a network in the settings no longer fills the BSSID lock.
+- **Wi-Fi setup by QR code:** scan the code with a phone camera to join the setup network on first boot or when a saved network is unreachable. The phone can open the setup page in its Wi-Fi sign-in window. The display also shows the network name, password and address for manual setup.
+- **Sonos alarm:** an optional top-bar control shows tomorrow’s alarm, edits the time and volume of an existing Sonos alarm and can open playback controls at the scheduled time.
+- **Navigation:** a bar with a single page shows its title in full up to half the bar width.
+- **Energy:** a two-line value in a node steps down before it touches the ring; "Battery 64 %" no longer leaves the % on its own line. On the Tab5 the Grid and Battery values stay on two lines ("↓9.20 kWh", "↑7.60 kWh") instead of wrapping into three.
+- **Popups:** the titles of the connection and energy popups use the label size, like their rows.
+- **Tile edges:** Glass draws a fine border on all four sides. Matte uses a subtle inset outline to separate touching cards. Both appear on the panel and in the editor preview, with the same saved tile positions and sizes.
+- **Status text:** the room chips, the lock state and the printer status draw green, amber and red as text at 4.5:1 on their card in every theme; in the Light theme amber was 2.1:1.
+- **Disabled actions:** the label stays at 3:1 on its button in every style; the LVGL grey recolour is off.
+- **Navigation:** with many pages the shown tab keeps its whole title up to half the bar while the other tabs stay icons.
+
+### Editor
+
+- **Copy images:** the Live view and layout preview have copy icons for sharing screenshots. Over HTTP, the editor shows how to copy the image from the browser menu.
+- **Copy a page:** the icon switch at the top right of the preview shows the selected page as JSON to copy or download. On this or another panel it is pasted or loaded there into the selected page, after a question if that page is not blank. Widget IDs and titles already in use are changed, other canvas sizes are pointed out, and nothing is written before Save.
+- The missing-entity warning lists the page and widget or room for each affected binding.
+- **Live view paging:** ← and → (keys or buttons) switch to the previous or next saved page, wrapping around, and take a new picture; the panel is switched too. The local editor renders the page instead.
+- **Glow preview:** tiles that touch no longer look overlapped; the shade sits inside each tile.
+- **Panel bars:** an optional view shows the panel's top and navigation bar around the canvas, with the configured top-bar items, the pages and the selected page. Off by default and remembered by the browser; the canvas keeps its size and coordinates. Values the editor does not have are samples.
+- **Placement:** the inspector labels the offsets from the left and top edges under **Position** and the width and height under **Size**. Arrow buttons and arrow keys step by the 10 px grid.
+- **Keyboard resize:** Shift+arrows resize the selected tile in 10 px steps (Alt+arrows still work). Shift no longer moves it in 1 px steps.
+- **Canvas size:** the header of the layout editor shows the widget area in pixels, without the top and navigation bar (for example 720 × 600 on the 4-inch panel).
+- **Selection:** the frame of the selected tile, the keyboard focus ring and the drag and resize marks are drawn inside the tile, so they no longer reach into neighbouring tiles.
+- **Weather days:** the preview no longer wraps a rain amount, so day, icon and temperatures line up across the cards; like the panel it shows whole millimetres in narrow cards.
+- **Contrast:** the Device label, field placeholders and the red delete buttons reach 4.5:1; the group labels of the Add page menu are 12 px.
+- **Settings:** Save stays at the bottom of a long page. While the colour theme editor is open, its preview stays in view and each colour shows its hex value.
+- **Layout:** the editor title is smaller on a phone; no decorative page glow; warning boxes and the room import boxes use a full border instead of a side stripe.
+- **Add widget:** the hint under the search is one sentence.
+- **Entity picker:** matching names show the main device and effective room, with the entity ID where needed. Search also matches device names.
+- **Inspector:** removing an optional entity keeps the picker open and focuses the search for a replacement.
+- **Vacuum:** choosing a robot fills empty map, cleaning mode and battery fields when Home Assistant identifies one matching entity for each. If several match, the field's picker suggests them and still accepts a manual selection.
+- **Diagnostics:** entity IDs use the editor’s monospace font stack.
+- **Light theme:** the status line, muted labels and primary buttons meet 4.5:1; error text uses a theme token.
+- **Touch:** every control except the canvas previews is at least 44 px high on touch screens; below 1100 px the whole canvas scales to the screen width instead of being cut off. Page chips use 12 px text.
+- **Keyboard:** canvas tiles are focusable (Tab selects, arrows move, Shift or Alt+arrows resize). The Add widget, entity picker and room import dialogs close with Esc, keep Tab inside and return the focus. A skip link, a labelled main region, named search and name fields, and tab and current-page state help screen readers. Menu items keep a focus ring; the editor honours reduced motion.
+- **Local Preview:** the note says the simulator draws sample values, not live data.
+
+### Firmware components
+
+- All variants use LVGL 9.6.1 for display rendering. The desktop simulator uses the same release.
+- ESP-MQTT 1.2.0 fixes stopping a client while it is waiting to reconnect and improves packet handling.
+- ESP WebSocket Client 1.9.0 reports failed close handshakes. The panel clears the old session and retries the Home Assistant connection.
+- All variants use LVGL adapter 0.8.0~1 and LittleFS 1.23.4. The adapter updates LVGL timing and fixes rotated partial draw buffers. LittleFS improves error handling for file descriptors and failed closes.
+- Panel4, Panel10 and Tab5 use GT911 1.2.2. Tab5 also uses LVGL Port 2.9.2 and BSP 1.3.4, which corrects two ST7123 display initialization lengths.
+- Panel10, Tab5 and both Guition variants resolve USB UVC 2.6.1 through ESP-Video.
+
 ## v0.9.2
 
 Changes since [v0.9.1](#v091).

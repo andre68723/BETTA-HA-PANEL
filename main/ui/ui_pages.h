@@ -36,6 +36,7 @@ void ui_pages_set_show_callback(ui_pages_show_cb_t cb);
 uint16_t ui_pages_count(void);
 void ui_pages_set_topbar_status(
     bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done);
+void ui_pages_set_topbar_sonos_alarm_visible(bool visible);
 void ui_pages_set_topbar_datetime(const struct tm *timeinfo);
 /* Yellow crash marker, set only by the UI task/display-lock holder. */
 void ui_pages_set_crash_warning(bool visible);

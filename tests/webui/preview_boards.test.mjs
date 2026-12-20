@@ -50,3 +50,16 @@ test("overlapping tiles are found, tiles that only touch are not", () => {
   ]);
   assert.deepEqual([...ids].sort(), ["car", "weather"]);
 });
+
+test("horizontal gauges of one height preview the same bar, with or without the extra readings", () => {
+  const { run, fn } = loadEditor();
+  const markup = fn("tilePreviewMarkup");
+  const bar = (h, extra) => markup({ type: "gauge", style_variant: "horizontal", entity_id: "sensor.a", rect: { w: 300, h }, ...extra })
+    .match(/class="tp-bar tall" style="([^"]+)"/)[1];
+  for (const adaptive of [true, false]) {
+    run(`editor.appText = { adaptive: ${adaptive} };`);
+    for (let h = 70; h <= 300; h += 10) {
+      assert.equal(bar(h, { secondary_entity_id: "sensor.b", tertiary_entity_id: "sensor.c" }), bar(h, {}), `${adaptive} ${h}px`);
+    }
+  }
+});

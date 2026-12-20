@@ -25,6 +25,7 @@
 #include "ui/fonts/app_symbols.h"
 #include "ui/theme/ui_typography.h"
 #include "ui/ui_popup.h"
+#include "ui/theme/color_contrast.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
 #include "ui/ui_i18n.h"
@@ -254,7 +255,14 @@ static void room_set_chip(w_room_ctx_t *ctx, int index, bool visible, const char
     }
     lv_obj_set_hidden(ctx->chip[index], false);
     lv_label_set_text(ctx->chip_label[index], text);
-    lv_obj_set_style_text_color(ctx->chip_label[index], lv_color_hex(color), LV_PART_MAIN);
+    /* The state colour is a fill and outline colour; as text it needs 4.5:1 on the chip's own surface (the card, with
+     * the 20 % tint in the depth styles). The bright amber and green fail that on a light theme. */
+    uint32_t surface = lv_color_to_u32(lv_obj_get_style_bg_color(ctx->card, LV_PART_MAIN)) & 0xFFFFFF;
+    if (ui_style_has_depth()) {
+        surface = ui_color_blend(color, surface, 51);
+    }
+    lv_obj_set_style_text_color(ctx->chip_label[index],
+                                lv_color_hex(ui_color_readable_on(color, surface, UI_CONTRAST_TEXT_X100)), LV_PART_MAIN);
     lv_obj_set_style_border_color(ctx->chip[index], lv_color_hex(color), LV_PART_MAIN);
     /* Flat keeps the plain outline pill; glow/glass fill it with a soft tint of the same
      * color, matching how those two styles treat every other status pill in the app. */

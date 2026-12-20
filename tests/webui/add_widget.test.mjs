@@ -96,23 +96,3 @@ test("the room card's extra field is limited to entities the card already has an
   assert.equal(saved.room_extra_mode, undefined);
   assert.equal(normalize({}, "sensor.t", []), false, "an old layout has nothing to clear");
 });
-
-test("a new vacuum card gets the battery sensor of the same robot, never a foreign one", () => {
-  const { fn, run } = loadEditor();
-  run(`editor.entities = [
-    { id: "vacuum.robo", name: "Robo", device_class: "" },
-    { id: "sensor.garden_battery", name: "Garden battery", device_class: "battery" },
-    { id: "sensor.robo_battery_level", name: "Robo battery level", device_class: "battery" },
-    { id: "sensor.robo_battery", name: "Robo battery", device_class: "battery" },
-    { id: "sensor.robo_filter", name: "Robo filter", device_class: "" },
-  ]`);
-  const suggest = fn("suggestVacuumBatterySensor");
-  assert.equal(suggest("vacuum.robo"), "sensor.robo_battery", "shortest id of the matching sensors");
-  assert.equal(suggest("vacuum.other"), "", "no sensor of another device is guessed");
-  assert.equal(suggest("light.robo"), "");
-  run(`editor.entities = [
-    { id: "vacuum.r1", name: "Kitchen robot", device_class: "" },
-    { id: "sensor.dock_charge", name: "Kitchen robot battery", device_class: "battery" },
-  ]`);
-  assert.equal(suggest("vacuum.r1"), "sensor.dock_charge", "falls back to the friendly name");
-});

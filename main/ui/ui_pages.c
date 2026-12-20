@@ -25,6 +25,7 @@
 #include "ui/ui_conn_popup.h"
 #include "ui/ui_notification_popup.h"
 #include "ui/ui_popup.h"
+#include "ui/ui_sonos_alarm.h"
 #include "ui/fonts/mdi_font_registry.h"
 #include "ui/ui_i18n.h"
 #include "ui/theme/theme_default.h"
@@ -57,6 +58,8 @@ static lv_obj_t *s_topbar = NULL;
 static lv_obj_t *s_content_box = NULL;
 static lv_obj_t *s_date_label = NULL;
 static lv_obj_t *s_time_label = NULL;
+static lv_obj_t *s_alarm_chip = NULL;
+static lv_coord_t s_topbar_clock_offset;
 static lv_obj_t *s_stock_chip = NULL;
 static lv_obj_t *s_stock_rows[3] = {0};
 static lv_obj_t *s_stock_labels[3] = {0};
@@ -513,7 +516,7 @@ static void ui_pages_layout_topbar_left(void)
      * three on the 1280 px boards (date 220 + weather 116 + a quote of about 200 px). */
     const uint8_t max_shown = APP_VIEW_WIDTH < 700 ? 1 : (APP_VIEW_WIDTH < 1000 ? 2 : 3);
     const lv_coord_t clock_w = s_time_label != NULL ? lv_obj_get_width(s_time_label) : 88;
-    const lv_coord_t limit = (APP_VIEW_WIDTH - clock_w) / 2 - 8; /* up to the clock, with a gap of 8 px */
+    const lv_coord_t limit = (APP_VIEW_WIDTH - clock_w) / 2 + s_topbar_clock_offset - 8; /* up to the clock, with a gap of 8 px */
 
     for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++) {
         if (shown >= max_shown) {
@@ -726,6 +729,15 @@ static lv_color_t ui_pages_status_glyph_color(bool connected)
     return connected ? lv_color_hex(TOPBAR_STATUS_CONNECTED_COLOR) : lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_OFF);
 }
 
+static lv_coord_t ui_pages_alarm_chip_width(void)
+{
+    const lv_coord_t min_width = APP_VIEW_WIDTH < 1000 ? 70 : 84;
+    lv_point_t text_size;
+    lv_text_get_size(&text_size, "88:88", ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_coord_t width = text_size.x + 26; /* glyph, gap and frame */
+    return width > min_width ? width : min_width;
+}
+
 /* Positions the right-hand chips from the screen edge inwards: Wi-Fi, MQTT when started, Home Assistant. Called
  * whenever the Wi-Fi chip changes width (the setup AP's "AP" text) or MQTT starts or stops. */
 static void ui_pages_layout_topbar_right(void)
@@ -745,12 +757,39 @@ static void ui_pages_layout_topbar_right(void)
         x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
         lv_obj_align(s_crash_warning, LV_ALIGN_RIGHT_MID, x, 0);
     }
+    lv_coord_t clock_offset = 0;
+    if (s_alarm_chip && !lv_obj_is_hidden(s_alarm_chip)) {
+        x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
+        if (s_crash_warning != NULL && !lv_obj_is_hidden(s_crash_warning)) {
+            x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
+        }
+        lv_obj_align(s_alarm_chip, LV_ALIGN_RIGHT_MID, x, 0);
+        const lv_coord_t clock_width = APP_VIEW_WIDTH < 1000 ? 88 : 180;
+        const lv_coord_t alarm_width = ui_pages_alarm_chip_width();
+        const lv_coord_t right = APP_VIEW_WIDTH + x - alarm_width - TOPBAR_CHIP_TOUCH_PAD;
+        const lv_coord_t centered_right = (APP_VIEW_WIDTH + clock_width) / 2;
+        if (right < centered_right) clock_offset = right - centered_right;
+    }
+    if (s_time_label && clock_offset != s_topbar_clock_offset) {
+        s_topbar_clock_offset = clock_offset;
+        lv_obj_align(s_time_label, LV_ALIGN_CENTER, clock_offset, 0);
+        ui_pages_layout_topbar_left();
+    }
+}
+
+void ui_pages_set_topbar_sonos_alarm_visible(bool visible)
+{
+    if (s_alarm_chip) {
+        lv_obj_set_hidden(s_alarm_chip, !visible);
+        ui_pages_layout_topbar_right();
+    }
 }
 
 void ui_pages_set_crash_warning(bool visible)
 {
     if (s_crash_warning != NULL && lv_obj_is_hidden(s_crash_warning) == visible) {
         lv_obj_set_hidden(s_crash_warning, !visible);
+        ui_pages_layout_topbar_right();
     }
 }
 
@@ -910,6 +949,10 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
      * label takes the Home Assistant glyph's place and MQTT shows no chip. */
     s_api_chip = ui_pages_create_status_chip(ui_pages_ha_chip_event_cb);
     s_mqtt_chip = ui_pages_create_status_chip(ui_pages_mqtt_chip_event_cb);
+    s_alarm_chip = ui_pages_create_status_chip(ui_sonos_alarm_click);
+    lv_obj_set_width(s_alarm_chip, ui_pages_alarm_chip_width());
+    lv_obj_set_style_pad_column(s_alarm_chip, 3, LV_PART_MAIN);
+    ui_sonos_alarm_attach(s_alarm_chip);
     lv_obj_set_hidden(s_mqtt_chip, true); /* shown once MQTT is started */
     s_crash_warning = lv_label_create(s_topbar);
     lv_label_set_text(s_crash_warning, APP_SYMBOL_ALERT);
@@ -1028,6 +1071,8 @@ void ui_pages_init(void)
     s_current_index = -1;
     s_background = NULL;
     s_topbar = NULL;
+    s_alarm_chip = NULL;
+    s_topbar_clock_offset = 0;
     s_content_box = NULL;
     s_date_label = NULL;
     s_time_label = NULL;

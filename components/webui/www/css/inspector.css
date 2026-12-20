@@ -16,7 +16,7 @@
 .inspector-extra > summary { cursor:pointer; padding:6px 0; font-size:12px; color:var(--muted); }
 .inspector-extra-fields { display:grid; gap:5px; padding-bottom:5px; }
 .compact-inspector #inspectorSection details:not(.inspector-group) > summary { font-size:12px; padding:6px 0; }
-.compact-inspector #inspectorSection #fRoomEntities { min-height:64px; font:10px/15px ui-monospace,monospace; }
+.compact-inspector #inspectorSection #fRoomEntities { min-height:64px; font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; }
 .compact-inspector #energyManualOptions .grid-2 { grid-template-columns:minmax(0,1fr); }
 .compact-inspector #energyPageHeading { display:none; }
 .compact-inspector #energyPageOptions { border-top:0; padding-top:0; margin-top:0; }
@@ -60,6 +60,12 @@ dialog.inspector-help-dialog { margin:auto; width:min(560px,calc(100vw - 36px));
  .compact-inspector #widgetsSectionBody { min-height:0; display:flex; flex-direction:column; align-items:stretch; }
  .compact-inspector #widgetsSection.collapsed #widgetsSectionBody { display:none; }
  .compact-inspector #widgetsList { min-height:0; overflow-y:auto; }
+}
+
+/* Stacked layout (below 1100 px): long lists scroll inside their card so the canvas stays within reach. */
+@media(max-width:1100px) {
+ .compact-inspector #pagesList { max-height:min(30dvh,240px); overflow-y:auto; }
+ .compact-inspector #widgetsList { max-height:min(36dvh,320px); overflow-y:auto; }
 }
 
 .energy-colors { margin-top: 3px; }
@@ -116,6 +122,12 @@ dialog.inspector-help-dialog { margin:auto; width:min(560px,calc(100vw - 36px));
 .compact-inspector .inspector-sec .grid-2 > label, .compact-inspector .inspector-sec label.inspector-label-stacked {
   display:flex; flex-direction:column; align-items:stretch; }
 .compact-inspector .inspector-sec label.row { display:flex; flex-direction:row-reverse; justify-content:space-between; align-items:center; gap:8px; margin:0; }
+
+.inspector-placement-group { min-width:0; max-width:308px; margin:0; padding:0; border:0; }
+.inspector-placement-group + .inspector-placement-group { margin-top:4px; }
+.inspector-placement-group legend { padding:0; margin-bottom:3px; font-size:12px; font-weight:600; color:var(--text); }
+.inspector-placement-group .grid-2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.inspector-placement-group input { width:100%; min-width:0; }
 
 /* Entity rows (js/inspector-layout.js): role on the left, the entity's name on the right; a click opens the picker. */
 .compact-inspector label.inspector-entity-label, .compact-inspector .inspector-sec .grid-2 > label.inspector-entity-label { display:grid; grid-template-columns:minmax(0,40%) minmax(0,1fr);

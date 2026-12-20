@@ -70,8 +70,8 @@ backup. Opening a serial port can restart the panel.
 
 <div class="appearance-comparison setup-shots">
 <figure>
-<a href="img/examples/setup-device.png"><img src="img/examples/setup-device.png" alt="Panel Wi-Fi Setup screen showing BETTA-Setup-1A2B, demo passphrase maple-river-42 and http://192.168.4.1"></a>
-<figcaption>Panel: join the displayed setup network with its password, then open the displayed address.</figcaption>
+<a href="img/examples/setup-device.png"><img src="img/examples/setup-device.png" alt="Panel Wi-Fi Setup screen with a Wi-Fi QR code, BETTA-Setup-1A2B, demo passphrase maple-river-42 and http://192.168.4.1"></a>
+<figcaption>Panel: scan the code or join the network by hand. The displayed address opens the setup page manually.</figcaption>
 </figure>
 <figure>
 <a href="img/examples/setup-webui-wifi.png"><img src="img/examples/setup-webui-wifi.png" alt="Initial WebUI Wi-Fi provisioning page with country, network scan, SSID and password fields"></a>
@@ -79,15 +79,24 @@ backup. Opening a serial port can restart the panel.
 </figure>
 </div>
 
-1. On first boot the display shows a setup access point `BETTA-Setup-XXXX`, its password and an address.
+1. On first boot the display shows a QR code, the setup access point `BETTA-Setup-XXXX`, its password and an address.
    *The name and `maple-river-42` in the picture are examples; use the credentials on your own panel.*
-2. Join that Wi-Fi network and open `http://192.168.4.1`.
-3. Choose your country, scan for your home Wi-Fi, enter its password and save.
-4. After the reboot, read the panel's address from the display or your router's DHCP list and open
-   `http://<panel-ip>` from the same network.
+2. Scan the code with your phone's camera and confirm joining the network, or join it by hand with the displayed
+   password. The setup page can open in the phone's Wi-Fi sign-in window. If it does not, stay connected to the
+   setup network and open `http://192.168.4.1` in your browser.
+3. Check the country, scan for your home Wi-Fi, enter its password and save. The country is preselected from your
+   browser's language region (Germany if it names none). The scan uses it and lists each network name once, at the
+   strongest access point; the panel then joins whichever access point of that network is strongest.
+4. After the reboot, rejoin your home Wi-Fi. Read the panel's address from the display or your router's DHCP list,
+   then open `http://<panel-ip>` in your browser.
+
+DHCP assigns the panel’s address by default. To enter a fixed address during setup, enable
+**Use a fixed IPv4 address** before saving. Rejoin your home Wi-Fi, open the displayed address, and choose
+**Keep this address** within two minutes. If the panel falls back to DHCP, use the address shown on the panel
+or in your router. See [Fixed IPv4 address](editor.md#fixed-ipv4-address) for the recovery steps.
 
 If a saved network is not reachable at boot (for example after a power cut, while the router is still starting), the display
-names that network and the access point stays available for a new setup. The panel retries the saved network every minute and
+names that network and the access point stays available for a new setup, with the same kind of QR code. The panel retries the saved network every minute and
 restarts into the dashboard by itself once it answers; a retry pauses while a device is connected to the access point.
 
 ## 4. Connect Home Assistant

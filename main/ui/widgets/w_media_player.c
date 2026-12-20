@@ -27,9 +27,13 @@
 #include "ui/ui_i18n.h"
 #include "ui/ui_bindings.h"
 #include "ha/ha_cover_fetcher.h"
+#include "util/json_util.h"
+#include "util/room_extra.h"
 
 #define W_MP_TAG "w_media_player"
 
+#define MP_FEATURE_PREVIOUS 16U /* MediaPlayerEntityFeature.PREVIOUS_TRACK */
+#define MP_FEATURE_NEXT 32U /* MediaPlayerEntityFeature.NEXT_TRACK */
 #define MP_FEATURE_SHUFFLE_SET 32768 /* MediaPlayerEntityFeature.SHUFFLE_SET */
 #define MP_FEATURE_REPEAT_SET 262144 /* MediaPlayerEntityFeature.REPEAT_SET */
 enum { MP_REPEAT_OFF = 0, MP_REPEAT_ALL, MP_REPEAT_ONE };
@@ -63,8 +67,10 @@ typedef struct {
     lv_coord_t lay_title_h;
     lv_coord_t lay_prog_h;
     bool extras_fit;           /* the card is wide enough for the shuffle and repeat buttons */
-    bool shuffle_supported;
-    bool repeat_supported;
+    uint32_t features;
+    bool features_known;
+    bool play_pause_allowed;
+    bool track_skip_allowed;
     bool shuffle_on;
     int repeat_mode;           /* MP_REPEAT_* */
     lv_obj_t *volume_slider;
@@ -366,6 +372,25 @@ static void mp_style_control_button(lv_obj_t *btn, lv_obj_t *label, lv_color_t b
     }
 }
 
+static bool mp_transport_enabled(const w_mp_ctx_t *ctx, uint32_t track_feature)
+{
+    if (ctx->unavailable) return false;
+    if (!ctx->features_known) return true;
+    if (track_feature == 0) return ctx->play_pause_allowed;
+    return ctx->track_skip_allowed && (ctx->features & track_feature) != 0;
+}
+
+static void mp_style_transport_button(lv_obj_t *button, lv_obj_t *label, ui_control_role_t role,
+                                      lv_color_t accent, bool enabled)
+{
+    if (button == NULL) return;
+    lv_obj_set_state(button, LV_STATE_DISABLED, !enabled);
+    lv_obj_set_style_opa(button, enabled ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+    const lv_color_t surface = ui_style_control_fill(role, enabled, accent);
+    const lv_color_t text = enabled ? ui_style_button_icon_color(surface) : lv_color_hex(APP_UI_COLOR_TEXT_MUTED);
+    mp_style_control_button(button, label, surface, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER), text);
+}
+
 static void mp_apply_visual(w_mp_ctx_t *ctx)
 {
     if (ctx == NULL || ctx->card == NULL) return;
@@ -407,14 +432,8 @@ static void mp_apply_visual(w_mp_ctx_t *ctx)
     lv_color_t control_surface = ui_style_control_color(UI_CONTROL_ACTION, !ctx->unavailable);
     lv_color_t track_surface = mp_theme_surface_fill(196);
     lv_color_t control_border = lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER);
-    /* Auto-contrast from the actual button surface (ui_style_button_icon_color()), not a fixed
-     * guess: prev/next and volume +/- used to hardcode CARD_ICON_OFF regardless of how light or
-     * dark control_surface's theme mix came out, unlike the play button below (already correct,
-     * via this same formula under its own local name). */
+    /* Volume buttons use the same surface-based contrast as the transport buttons. */
     lv_color_t control_text = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED) : ui_style_button_icon_color(control_surface);
-    lv_color_t play_bg = ui_style_control_fill(UI_CONTROL_PRIMARY, !ctx->unavailable, accent);
-    lv_color_t play_border = control_border;
-    lv_color_t play_text = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED) : ui_style_button_icon_color(play_bg);
     lv_color_t slider_knob = ctx->unavailable
                                  ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
                                  : lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), accent, 72);
@@ -472,9 +491,12 @@ static void mp_apply_visual(w_mp_ctx_t *ctx)
         lv_label_set_text(ctx->btn_play_label, ctx->is_playing ? APP_SYMBOL_PAUSE : APP_SYMBOL_PLAY);
     }
 
-    mp_style_control_button(ctx->btn_prev, ctx->btn_prev_label, control_surface, control_border, control_text);
-    mp_style_control_button(ctx->btn_play, ctx->btn_play_label, play_bg, play_border, play_text);
-    mp_style_control_button(ctx->btn_next, ctx->btn_next_label, control_surface, control_border, control_text);
+    mp_style_transport_button(ctx->btn_prev, ctx->btn_prev_label, UI_CONTROL_ACTION, accent,
+                              mp_transport_enabled(ctx, MP_FEATURE_PREVIOUS));
+    mp_style_transport_button(ctx->btn_play, ctx->btn_play_label, UI_CONTROL_PRIMARY, accent,
+                              mp_transport_enabled(ctx, 0));
+    mp_style_transport_button(ctx->btn_next, ctx->btn_next_label, UI_CONTROL_ACTION, accent,
+                              mp_transport_enabled(ctx, MP_FEATURE_NEXT));
     /* Shuffle and repeat: the glyph is accent-coloured while the mode is on. */
     const lv_color_t extra_off_text = lv_color_hex(APP_UI_COLOR_TEXT_MUTED);
     mp_style_control_button(ctx->btn_shuffle, ctx->btn_shuffle_label, control_surface, control_border,
@@ -484,16 +506,13 @@ static void mp_apply_visual(w_mp_ctx_t *ctx)
     if (ctx->btn_repeat_label) {
         lv_label_set_text(ctx->btn_repeat_label, ctx->repeat_mode == MP_REPEAT_ONE ? APP_SYMBOL_REPEAT_ONCE : APP_SYMBOL_REPEAT);
     }
-    if (ctx->btn_shuffle) lv_obj_set_hidden(ctx->btn_shuffle, !(ctx->extras_fit && ctx->shuffle_supported && !ctx->no_timeline));
-    if (ctx->btn_repeat) lv_obj_set_hidden(ctx->btn_repeat, !(ctx->extras_fit && ctx->repeat_supported && !ctx->no_timeline));
+    if (ctx->btn_shuffle) lv_obj_set_hidden(ctx->btn_shuffle, !(ctx->extras_fit && (ctx->features & MP_FEATURE_SHUFFLE_SET) != 0 && !ctx->no_timeline));
+    if (ctx->btn_repeat) lv_obj_set_hidden(ctx->btn_repeat, !(ctx->extras_fit && (ctx->features & MP_FEATURE_REPEAT_SET) != 0 && !ctx->no_timeline));
     mp_style_control_button(ctx->btn_vol_down, ctx->btn_vol_down_label, control_surface, control_border, control_text);
     mp_style_control_button(ctx->btn_vol_up, ctx->btn_vol_up_label, control_surface, control_border, control_text);
 
     /* disable controls visually when unavailable */
     const lv_opa_t control_opa = ctx->unavailable ? LV_OPA_30 : LV_OPA_COVER;
-    if (ctx->btn_prev) lv_obj_set_style_opa(ctx->btn_prev, control_opa, LV_PART_MAIN);
-    if (ctx->btn_play) lv_obj_set_style_opa(ctx->btn_play, control_opa, LV_PART_MAIN);
-    if (ctx->btn_next) lv_obj_set_style_opa(ctx->btn_next, control_opa, LV_PART_MAIN);
     if (ctx->btn_shuffle) lv_obj_set_style_opa(ctx->btn_shuffle, control_opa, LV_PART_MAIN);
     if (ctx->btn_repeat) lv_obj_set_style_opa(ctx->btn_repeat, control_opa, LV_PART_MAIN);
     if (ctx->btn_vol_down) lv_obj_set_style_opa(ctx->btn_vol_down, control_opa, LV_PART_MAIN);
@@ -522,12 +541,20 @@ static void mp_tick_cb(lv_timer_t *timer)
 static void mp_play_clicked(lv_event_t *event)
 {
     w_mp_ctx_t *ctx = (w_mp_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->unavailable) return;
+    if (ctx == NULL || !mp_transport_enabled(ctx, 0)) return;
     int current_pos = mp_current_position_s(ctx);
     bool next_playing = !ctx->is_playing;
-    if (ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE) == ESP_OK) {
+    ui_bindings_media_action_t action = UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE;
+    const uint32_t play_pause = ROOM_MEDIA_FEAT_PLAY | ROOM_MEDIA_FEAT_PAUSE;
+    if (ctx->features_known && (ctx->features & play_pause) != play_pause) {
+        action = next_playing ? UI_BINDINGS_MEDIA_ACTION_PLAY : UI_BINDINGS_MEDIA_ACTION_PAUSE;
+    }
+    if (ui_bindings_media_player_action(ctx->entity_id, action) == ESP_OK) {
         ctx->position_s = current_pos;
         ctx->is_playing = next_playing;
+        ctx->play_pause_allowed =
+            room_extra_media_action(next_playing ? "playing" : "paused", ctx->features, ctx->features_known) != ROOM_ACTION_NONE;
+        ctx->track_skip_allowed = true;
         ctx->position_anchor_s = next_playing ? time(NULL) : 0;
         ctx->resume_guard_pos_s = current_pos;
         ctx->resume_guard_until_ms = mp_now_ms() + 15000;
@@ -538,7 +565,7 @@ static void mp_play_clicked(lv_event_t *event)
 static void mp_prev_clicked(lv_event_t *event)
 {
     w_mp_ctx_t *ctx = (w_mp_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->unavailable) return;
+    if (ctx == NULL || !mp_transport_enabled(ctx, MP_FEATURE_PREVIOUS)) return;
     (void)ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PREVIOUS);
 }
 
@@ -573,7 +600,7 @@ static void mp_repeat_clicked(lv_event_t *event)
 static void mp_next_clicked(lv_event_t *event)
 {
     w_mp_ctx_t *ctx = (w_mp_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->unavailable) return;
+    if (ctx == NULL || !mp_transport_enabled(ctx, MP_FEATURE_NEXT)) return;
     (void)ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_NEXT);
 }
 
@@ -1190,22 +1217,13 @@ esp_err_t w_media_player_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
 
     /* [ - ][=====slider=====][ + ]. The speaker glyph gives way to the
      * buttons; it stays as an (invisible) mute-state holder. */
-    const bool glow = ui_style_has_depth();
-    if (!glow) {
-        /* Classic: speaker glyph and a plain slider, no minus/plus buttons. */
-        lv_obj_set_hidden(ctx->btn_vol_down, true);
-        lv_obj_set_hidden(ctx->btn_vol_up, true);
-        lv_obj_align(vol_icon, LV_ALIGN_TOP_LEFT, col_x, vol_y + 6);
-        lv_obj_set_pos(vol_slider, col_x + 28, vol_y + (volume_row_h - vslider_h) / 2);
-        lv_obj_set_size(vol_slider, col_w > 44 ? col_w - 28 : 16, vslider_h);
-    } else {
+    /* The same in every style: a style changes the surface, not the controls. */
     lv_obj_set_hidden(vol_icon, true);
     const lv_coord_t vgap = 8;
     lv_obj_set_pos(ctx->btn_vol_down, col_x, vol_y);
     lv_obj_set_pos(ctx->btn_vol_up, col_x + col_w - vbtn, vol_y);
     lv_obj_set_pos(vol_slider, col_x + vbtn + vgap, vol_y + (vbtn - vslider_h) / 2);
     lv_obj_set_size(vol_slider, col_w > 2 * (vbtn + vgap) + 16 ? col_w - 2 * (vbtn + vgap) : 16, vslider_h);
-    }
 
     ctx->tick_timer = lv_timer_create(mp_tick_cb, 1000, ctx);
     if (ctx->tick_timer) {
@@ -1244,7 +1262,7 @@ void w_media_player_apply_state(ui_widget_instance_t *instance, const ha_state_t
 
     /* Defaults when attrs are missing */
     const char *title_text = "";
-    const char *artist_text = state->state;
+    const char *artist_text = ui_i18n_media_state(state->state);
     const char *pic_url = NULL;
     int duration_s = 0;
     int position_s = 0;
@@ -1254,6 +1272,12 @@ void w_media_player_apply_state(ui_widget_instance_t *instance, const ha_state_t
     bool same_media_hint = false;
 
     cJSON *attrs = cJSON_Parse(state->attributes_json);
+    const cJSON *features = cJSON_GetObjectItemCaseSensitive(attrs, "supported_features");
+    ctx->features_known = cJSON_IsNumber(features);
+    ctx->features = json_util_number_u32(features);
+    ctx->play_pause_allowed =
+        room_extra_media_action(state->state, ctx->features, ctx->features_known) != ROOM_ACTION_NONE;
+    ctx->track_skip_allowed = next_is_playing || strcmp(state->state, "paused") == 0;
     if (attrs != NULL) {
         cJSON *mtitle = cJSON_GetObjectItemCaseSensitive(attrs, "media_title");
         cJSON *martist = cJSON_GetObjectItemCaseSensitive(attrs, "media_artist");
@@ -1264,10 +1288,6 @@ void w_media_player_apply_state(ui_widget_instance_t *instance, const ha_state_t
         cJSON *vmuted = cJSON_GetObjectItemCaseSensitive(attrs, "is_volume_muted");
         cJSON *pic = cJSON_GetObjectItemCaseSensitive(attrs, "entity_picture");
 
-        const cJSON *features = cJSON_GetObjectItemCaseSensitive(attrs, "supported_features");
-        const long feature_bits = cJSON_IsNumber(features) ? (long)features->valuedouble : 0;
-        ctx->shuffle_supported = (feature_bits & MP_FEATURE_SHUFFLE_SET) != 0;
-        ctx->repeat_supported = (feature_bits & MP_FEATURE_REPEAT_SET) != 0;
         const cJSON *shuffle = cJSON_GetObjectItemCaseSensitive(attrs, "shuffle");
         ctx->shuffle_on = cJSON_IsTrue(shuffle);
         const cJSON *repeat = cJSON_GetObjectItemCaseSensitive(attrs, "repeat");

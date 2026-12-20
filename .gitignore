@@ -70,3 +70,7 @@ main/idf_component.yml
 
 # macOS
 .DS_Store
+
+# Impeccable design hook: local cache and per-developer config.
+.impeccable/hook.cache.json
+.impeccable/config.local.json

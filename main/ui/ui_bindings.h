@@ -14,6 +14,8 @@ typedef enum {
     UI_BINDINGS_MEDIA_ACTION_STOP,
     UI_BINDINGS_MEDIA_ACTION_NEXT,
     UI_BINDINGS_MEDIA_ACTION_PREVIOUS,
+    UI_BINDINGS_MEDIA_ACTION_PLAY,
+    UI_BINDINGS_MEDIA_ACTION_PAUSE,
 } ui_bindings_media_action_t;
 
 esp_err_t ui_bindings_toggle_entity(const char *entity_id);

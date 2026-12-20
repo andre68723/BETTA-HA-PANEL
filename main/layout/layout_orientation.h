@@ -16,3 +16,5 @@ bool layout_orientation_project(cJSON *root, bool portrait);
 bool layout_orientation_canonicalize(cJSON *root);
 bool layout_orientation_rect_valid(const cJSON *widget, const cJSON *rect, bool portrait);
 widget_size_limits_t layout_orientation_widget_limits(const char *type, const char *style, bool portrait);
+/* Limits that depend on what a widget shows: air_quality_tile needs 220 px for its rating/window row. */
+void layout_widget_content_limits(const cJSON *widget, widget_size_limits_t *limits);

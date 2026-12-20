@@ -22,6 +22,13 @@ function bindUi() {
   }
   applySectionCollapseState();
 
+  // Arrow keys move between the two tabs; activating one selects its pane.
+  document.querySelector(".mode-tabs")?.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    (event.key === "ArrowLeft" || event.key === "Home" ? el.layoutTabBtn : el.settingsTabBtn).focus();
+    (event.key === "ArrowLeft" || event.key === "Home" ? el.layoutTabBtn : el.settingsTabBtn).click();
+  });
   el.layoutTabBtn.onclick = () => setActivePane("layout");
   el.settingsTabBtn.onclick = async () => {
     setActivePane("settings");
@@ -167,6 +174,7 @@ if (el.addBambuPrinterBtn) {
       const config = entityPickerConfig();
       const search = el.lightEntityPickerSearch.value || "";
       editor.lightPicker.search = search;
+      editor.lightPicker.searchFromBinding = false;
       editor.lightPicker.searchByDomain[config.domain] = search;
       const cacheKey = entityPickerCacheKey(config.domain, search);
       editor.lightPicker.items = editor.lightPicker.itemsByDomain[cacheKey] || [];
@@ -213,9 +221,7 @@ if (el.addBambuPrinterBtn) {
     };
   }
   if (el.lightEntityPickerRemoveBtn) {
-    el.lightEntityPickerRemoveBtn.onclick = () => {
-      if (removeInspectorEntity(editor.lightPicker.inspectorTarget)) closeLightEntityPicker();
-    };
+    el.lightEntityPickerRemoveBtn.onclick = removeLightEntityPickerBinding;
   }
   if (el.lightEntityPickerUseIdBtn) {
     el.lightEntityPickerUseIdBtn.onclick = () => {
@@ -458,6 +464,7 @@ if (el.addBambuPrinterBtn) {
   bindInspectorAutoApply(el.fBinaryDisplayMode, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fVacuumDefaultMode, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fVacuumBattery, ["change", "blur"], { softEntityValidation: true });
+  bindVacuumSourceEdits();
   if (el.fTertiaryEntity) el.fTertiaryEntity.addEventListener("change", () => loadVacuumModeOptions(el.fTertiaryEntity.value));
   // Opening the list re-reads the programs (the entity may have been added to the panel after the last look).
   if (el.fVacuumDefaultMode) {
@@ -466,6 +473,7 @@ if (el.addBambuPrinterBtn) {
     });
   }
   bindInspectorAutoApply(el.fSolarForecastBarMax, ["change", "blur"], { softEntityValidation: true });
+  bindInspectorAutoApply(el.fSolarForecastBaseline, ["change", "blur"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fSolarForecastBarOrientation, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fWeatherHourly, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fWeatherView, ["change"], { softEntityValidation: true });
@@ -530,6 +538,8 @@ if (el.addBambuPrinterBtn) {
   bindInspectorAutoApply(el.fGaugeColorLow, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fGaugeColorHigh, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fGaugeTargetColor, ["change"], { softEntityValidation: true });
+  // The arrows of the placement fields must move by the grid the rect is snapped to; a step of 1 is rounded back.
+  for (const input of [el.fX, el.fY, el.fW, el.fH]) input.step = GRID;
   bindInspectorAutoApply(el.fX, ["change"], { refreshInspector: true, softEntityValidation: true });
   bindInspectorAutoApply(el.fY, ["change"], { refreshInspector: true, softEntityValidation: true });
   bindInspectorAutoApply(el.fW, ["change"], { refreshInspector: true, softEntityValidation: true });
@@ -552,11 +562,13 @@ if (el.addBambuPrinterBtn) {
   bindAirInspector();
   bindSensorListInspector();
   bindOptionalEntities();
+  initDeviceBars();
   if (el.followPageToggle) {
     el.followPageToggle.checked = followPageEnabled();
     el.followPageToggle.addEventListener("change", () => setFollowPage(el.followPageToggle.checked));
   }
   initLiveView();
+  initLayoutImageCopy();
   bindInspectorHints();
   if (el.uploadOtaBtn) {
     el.uploadOtaBtn.onclick = () => {
@@ -567,13 +579,13 @@ if (el.addBambuPrinterBtn) {
   el.settingsWifiScanResults.onchange = () => {
     const option = el.settingsWifiScanResults.selectedOptions?.[0];
     const ssid = option?.dataset?.ssid || "";
-    if (ssid) {
-      el.settingsWifiSsid.value = ssid;
+    if (!ssid) return;
+    // The list holds networks, not access points: selecting one never sets a BSSID lock, and a lock belonging to
+    // another network would keep the panel from joining this one.
+    if (ssid !== el.settingsWifiSsid.value && el.settingsWifiBssid) {
+      el.settingsWifiBssid.value = "";
     }
-    const bssid = normalizeBssid(option?.dataset?.bssid || "");
-    if (bssid && el.settingsWifiBssid) {
-      el.settingsWifiBssid.value = bssid;
-    }
+    el.settingsWifiSsid.value = ssid;
   };
   if (el.settingsWifiCountryCode) {
     el.settingsWifiCountryCode.oninput = () => {
@@ -827,6 +839,7 @@ if (el.addBambuPrinterBtn) {
     setSectionCollapsed("pages", true);
     setSectionCollapsed("widgets", true);
   }
+  bindPageTransfer();
   el.exportBtn.onclick = () => { exportLayout(); closeAllDropdowns(); };
   el.importBtn.onclick = () => {
     const text = el.jsonPaste.value.trim();
@@ -902,6 +915,10 @@ async function bootstrap() {
   const settings = await loadSettingsForBootstrap();
   if (!settings) {
     showBootError();
+    return;
+  }
+  if (settings.wifi?.static_ipv4_trial) {
+    showStaticIpv4Trial(settings.wifi);
     return;
   }
   const stage = provisioningStageForSettings(settings);

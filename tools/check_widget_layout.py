@@ -12,7 +12,8 @@ from the simulator's --dump-layout output and reports:
 - two visible text labels of one widget that overlap,
 - a text label that overlaps a button it does not belong to,
 - a text label that lies half on a panel, bar or picture of the tile,
-- a label or control that reaches outside its tile.
+- a label or control that reaches outside its tile,
+- content that runs to a tile edge while the opposite edge keeps a padding (the padding counted once, not twice).
 
 Rectangles cannot see a ring's shape, so text on an arc or a knob still needs
 a look at the gallery. Exit status 1 when a problem is found.
@@ -66,6 +67,26 @@ def is_symbol_text(text):
     return all(0xE000 <= ord(c) <= 0xF8FF or c.isspace() for c in text)
 
 
+EDGE_FLUSH = 2  # px: content this close to a tile edge has no padding there
+EDGE_PADDED = 8  # px: the opposite edge keeps at least this much, so the tile is not meant to be full-bleed
+
+
+def edge_problems(card, recs):
+    """Content flush with one horizontal tile edge while the other edge is padded: the padding is lost on one side
+    (lv_obj_set_pos() counts from the padded content area, so a card_pad inside an x value is counted twice)."""
+    direct = [dict(r, **text_rect(r)) for r in recs
+              if r.get("depth") == 1 and r["kind"] != "obj" and (r["kind"] != "label" or r.get("text", "").strip())]
+    if len(direct) < 2:
+        return []
+    left = min(r["x1"] for r in direct) - card["x1"]
+    right = card["x2"] - max(r["x2"] for r in direct)
+    if right <= EDGE_FLUSH and left >= EDGE_PADDED:
+        return [f"content runs to the right tile edge ({right} px) while the left edge keeps {left} px"]
+    if left <= EDGE_FLUSH and right >= EDGE_PADDED:
+        return [f"content runs to the left tile edge ({left} px) while the right edge keeps {right} px"]
+    return []
+
+
 def find_problems(lines, context="", min_px=0):
     """lines: parsed --dump-layout records. Returns human-readable problem strings."""
     widgets = {}
@@ -100,6 +121,7 @@ def find_problems(lines, context="", min_px=0):
                 text = rec.get("text", rec["kind"])
                 problems.append(f"{where}: '{text}' reaches outside the tile "
                                 f"({rec['x1']},{rec['y1']})-({rec['x2']},{rec['y2']})")
+        problems.extend(f"{where}: {p}" for p in edge_problems(card, recs))
         for i, a in enumerate(labels):
             for b in labels[i + 1:]:
                 if overlap(a, b):

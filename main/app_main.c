@@ -31,6 +31,7 @@
 #include "net/update_check.h"
 #include "net/auto_update_task.h"
 #include "net/wifi_mgr.h"
+#include "net/wifi_ipv4_trial.h"
 #include "drivers/ambient_camera.h"
 #include "drivers/display_orientation.h"
 #include "drivers/chime.h"
@@ -42,6 +43,7 @@
 #include "ui/text_font.h"
 #include "ui/theme/ui_style.h"
 #include "ui/ui_boot_splash.h"
+#include "ui/ui_wifi_setup_screen.h"
 #include "ui/ui_i18n.h"
 #include "ui/ui_runtime.h"
 #include "ui/theme/theme_store.h"
@@ -78,36 +80,8 @@ static void app_show_wifi_setup_screen(const char *saved_ssid)
         ap_ssid = APP_SETUP_AP_SSID_PREFIX;
     }
 
-    char ssid_line[64] = {0};
-    char password_line[64] = {0};
-    char url_line[64] = {0};
-    snprintf(ssid_line, sizeof(ssid_line), "%s: %s", ui_i18n_get("topbar.ap", "AP"), ap_ssid);
-    snprintf(password_line, sizeof(password_line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"),
-             wifi_mgr_get_setup_ap_password());
-    snprintf(url_line, sizeof(url_line), "http://%s", ap_ip);
-
-    ui_boot_splash_set_title(ui_i18n_get("boot.wifi_setup_title", "Wi-Fi Setup"));
-    ui_boot_splash_set_status_layout(true, 520, 0);
-    ui_boot_splash_clear_status();
-    ui_boot_splash_set_progress(100);
-    if (saved_ssid != NULL && saved_ssid[0] != '\0') {
-        /* A saved network that does not answer: say so, and name both ways out (the panel keeps trying by itself). */
-        char saved_line[64] = {0};
-        char setup_line[64] = {0};
-        snprintf(saved_line, sizeof(saved_line), "%s: %s", ui_i18n_get("boot.wifi_unreachable", "Wi-Fi not reachable"), saved_ssid);
-        snprintf(setup_line, sizeof(setup_line), "%s %s", ui_i18n_get("boot.wifi_or_setup", "Or set up again, AP:"), ap_ssid);
-        ui_boot_splash_set_status(saved_line);
-        ui_boot_splash_set_status(ui_i18n_get("boot.wifi_auto_reconnect", "Reconnects automatically when it is back"));
-        ui_boot_splash_set_status(setup_line);
-        ui_boot_splash_set_status(password_line);
-        ui_boot_splash_set_status(url_line);
-        return;
-    }
-    ui_boot_splash_set_status(ui_i18n_get("boot.wifi_credentials_missing", "Wi-Fi credentials missing"));
-    ui_boot_splash_set_status(ssid_line);
-    ui_boot_splash_set_status(password_line);
-    ui_boot_splash_set_status(ui_i18n_get("boot.open_editor", "Open BETTA Editor:"));
-    ui_boot_splash_set_status(url_line);
+    ui_wifi_setup_screen_show(saved_ssid, ap_ssid, wifi_mgr_get_setup_ap_password(), ap_ip,
+                              wifi_mgr_is_setup_ap_active());
 }
 
 static void app_show_ha_setup_screen(void)
@@ -222,17 +196,26 @@ void app_main(void)
 
 #if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
     has_wifi_credentials = runtime_settings_has_wifi(&s_runtime_settings);
+    wifi_ipv4_t ipv4_candidate = {0};
+    const bool ipv4_trial = has_wifi_credentials &&
+        runtime_settings_take_static_ipv4_trial(&s_runtime_settings, &ipv4_candidate);
     if (has_wifi_credentials) {
         wifi_mgr_config_t wifi_cfg = {
             .ssid = s_runtime_settings.wifi_ssid,
             .password = s_runtime_settings.wifi_password,
             .country_code = s_runtime_settings.wifi_country_code,
             .bssid = s_runtime_settings.wifi_bssid,
-            .wait_for_ip = APP_WIFI_WAIT_FOR_IP,
+            .ipv4 = ipv4_trial ? ipv4_candidate : s_runtime_settings.wifi_ipv4,
+            .wait_for_ip = ipv4_trial || APP_WIFI_WAIT_FOR_IP,
             .connect_timeout_ms = APP_WIFI_CONNECT_TIMEOUT_MS,
             .max_retries = APP_WIFI_MAX_RETRIES,
         };
         esp_err_t wifi_err = wifi_mgr_init(&wifi_cfg);
+        if (ipv4_trial && (wifi_err != ESP_OK || wifi_ipv4_trial_start(&wifi_cfg.ipv4) != ESP_OK)) {
+            ESP_LOGW(TAG_WIFI, "Static IPv4 trial could not start, restarting with DHCP");
+            reboot_log_mark(REBOOT_CAUSE_SETTINGS);
+            esp_restart();
+        }
         if (wifi_err != ESP_OK) {
             ESP_LOGW(TAG_WIFI, "Wi-Fi init failed: %s", esp_err_to_name(wifi_err));
             ui_boot_splash_set_status(ui_i18n_get("boot.wifi_connect_failed", "Wi-Fi connect failed"));

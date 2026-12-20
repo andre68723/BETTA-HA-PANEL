@@ -1,7 +1,8 @@
 dependencies:
   cmake_utilities: 0.*
   esp_sccb_intf:
-    version: '>=0.0.5'
+    # Keep the camera bus at the validated version across all variant lock sets.
+    version: '1.0.0'
   idf: '>=5.3'
 description: Espressif camera sensor drivers, it is recommended to use with esp_video
 issues: https://github.com/espressif/esp-video-components/issues

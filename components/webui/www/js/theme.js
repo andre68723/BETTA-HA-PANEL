@@ -25,7 +25,7 @@ function themeSetInfo(msg, isError) {
   const info = themeEl("settingsThemeInfo");
   if (info) {
     info.textContent = msg || "";
-    info.style.color = isError ? "#ff6b6b" : "";
+    info.style.color = isError ? "var(--status-error)" : "";
   }
 }
 
@@ -66,13 +66,47 @@ const THEME_CANVAS_VARS = {
   "--pv-light-fill": "light_ind_on",
 };
 
+// A state colour as text on a card, like ui_style_text_on_surface(): mixed towards black or white until it has 4.5:1.
+function themeTextOnSurface(color, surface) {
+  const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const luminance = (parts) => parts.map((part) => part / 255)
+    .map((part) => part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
+  const background = luminance(rgb(surface));
+  const contrast = (parts) => {
+    const own = luminance(parts);
+    return (Math.max(own, background) + 0.05) / (Math.min(own, background) + 0.05);
+  };
+  const target = background > 0.18 ? 0 : 255;
+  let parts = rgb(color);
+  for (let step = 1; step <= 20 && contrast(parts) < 4.5; step++) {
+    parts = rgb(color).map((part) => Math.round(part + ((target - part) * step) / 20));
+  }
+  return `#${parts.map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+}
+
+const THEME_BAR_VARS = {
+  "--db-bg": "topbar_bg", "--db-border": "topbar_border", "--db-text": "topbar_text", "--db-muted": "topbar_muted",
+  "--db-chip-bg": "topbar_chip_bg", "--db-chip-border": "topbar_chip_border", "--db-weather": "weather_icon",
+  "--db-tab-idle": "nav_tab_idle", "--db-tab-active": "nav_tab_active",
+  "--db-home-idle": "nav_home_idle", "--db-home-active": "nav_home_active",
+};
+
 function themeApplyCanvasPalette(theme) {
   const canvas = document.getElementById("canvas");
   const colors = theme && theme.colors;
   if (!canvas || !colors) return;
+  const stage = document.getElementById("canvasStage"); // the panel's bars around the canvas
+  for (const [name, key] of Object.entries(THEME_BAR_VARS)) {
+    if (stage && /^#[0-9a-fA-F]{6}$/.test(colors[key] || "")) stage.style.setProperty(name, colors[key]);
+  }
   for (const [name, key] of Object.entries(THEME_CANVAS_VARS)) {
     const value = colors[key];
     if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) canvas.style.setProperty(name, value);
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(colors.card_bg_off || "")) {
+    canvas.style.setProperty("--pv-solar-above", themeTextOnSurface("#22d164", colors.card_bg_off));
+    canvas.style.setProperty("--pv-solar-above-depth", themeTextOnSurface("#4fcb7e", colors.card_bg_off));
   }
   canvas.style.setProperty("--pv-matte-page", colors.matte_page_bg || colors.content_bg);
   canvas.style.setProperty("--pv-matte-off", colors.matte_card_off || colors.card_bg_off);
@@ -261,6 +295,10 @@ function themeRenderColorGrid(palette) {
     input.dataset.key = key;
     const snapped = themeSnapTo565(colors[key]);
     input.value = snapped;
+    const hex = document.createElement("code");
+    hex.className = "theme-hex";
+    hex.textContent = snapped.toUpperCase();
+    span.appendChild(hex);
     if (themeState.editing && themeState.editing.colors) {
       themeState.editing.colors[key] = snapped;
     }
@@ -270,6 +308,7 @@ function themeRenderColorGrid(palette) {
         input.value = snappedLive;
       }
       themeState.editing.colors[key] = snappedLive;
+      hex.textContent = snappedLive.toUpperCase();
       themeRenderPreview();
     });
     lbl.appendChild(span);

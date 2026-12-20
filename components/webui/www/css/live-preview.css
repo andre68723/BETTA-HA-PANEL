@@ -6,6 +6,8 @@
 .live-view-card { box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; width: min(96vw, 1400px); max-height: 94vh; padding: 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 10px; }
 .live-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .live-view-head > strong { margin-right: auto; }
+.live-view-pages { display: inline-flex; align-items: center; gap: 6px; }
+.live-view-pages > span { min-width: 9em; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 12px; }
 .live-view-local-controls { display: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .live-view[data-mode="local"] .live-view-local-controls { display: inline-flex; }
 .live-view-local-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -17,3 +19,7 @@
 .live-view-body.is-previous img { opacity: 0.55; }
 .live-view-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .live-view-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+#liveViewCopyStatus:empty { display: none; }
+.layout-image-dialog:not([open]) { display: none; }
+.layout-image-dialog::backdrop { background: rgba(5, 10, 18, 0.78); }

@@ -160,6 +160,55 @@ test("Energy page and settings entities open the search with their siblings and 
   assert.equal(run("pickerOptions.inspectorTarget.input === el.settingsTopbarWeatherEntity"), true);
 });
 
+for (const typedSearch of ["", "backup"]) {
+  test(`removing a forecast binding keeps its picker open with ${typedSearch ? "the typed query" : "known options"}`, async () => {
+    const run = setupOptionalInspector("solar_forecast");
+    const old = "sensor.solcast_pv_forecast_prognose_tag_3";
+    run(`
+      const forecast = selectedWidget();
+      forecast.forecast_today_entity_id = "sensor.today";
+      forecast.forecast_tomorrow_entity_id = "sensor.tomorrow";
+      forecast.forecast_day_3_entity_id = ${JSON.stringify(old)};
+      renderInspector(); refreshOptionalEntities();
+    `);
+    await run('openInspectorEntityPicker("solar_day_3")');
+    assert.equal(run("pickerOptions.initialSearch"), "solcast_pv_forecast_prognose_tag");
+    assert.equal(run("pickerOptions.searchFromBinding"), true);
+    run(`
+      editor.entities = [{ id: "sensor.backup", name: "Backup", unit: "kWh" }];
+      const picker = editor.lightPicker;
+      picker.inspectorTarget = pickerOptions.inspectorTarget;
+      picker.configOverride = pickerOptions.configOverride;
+      picker.search = pickerOptions.initialSearch;
+      picker.searchFromBinding = true;
+      let pickerRender, focused = false, closed = false, fetched = false, cancelled = false;
+      renderLightEntityPicker = data => { pickerRender = data; };
+      el.lightEntityPickerSearch.focus = () => { focused = true; };
+      closeLightEntityPicker = () => { closed = true; };
+      fetchLightEntityPicker = () => { fetched = true; };
+      cancelLightEntityPickerRequest = () => { cancelled = true; };
+      if (${Boolean(typedSearch)}) {
+        el.lightEntityPickerSearch.value = ${JSON.stringify(typedSearch)};
+        el.lightEntityPickerSearch.dispatch("input");
+      }
+      el.lightEntityPickerRemoveBtn.onclick();
+    `);
+    assert.equal(run("selectedWidget().forecast_day_3_entity_id"), "");
+    assert.equal(run("selectedWidget().forecast_tomorrow_entity_id"), "sensor.tomorrow");
+    assert.equal(run("selectedWidget().secondary_entity_id"), undefined);
+    assert.equal(run("focused && !closed"), true);
+    assert.equal(run("picker.search"), typedSearch);
+    assert.equal(run("cancelled"), !typedSearch);
+    assert.equal(run("fetched"), Boolean(typedSearch));
+    assert.equal(run("pickerRender.localSuggestions"), !typedSearch);
+    assert.equal(run("picker.loadedByDomain['sensor|']"), undefined);
+    if (!typedSearch) assert.equal(run("pickerRender.items[0].id"), "sensor.backup");
+    assert.equal(run('assignInspectorEntity(picker.inspectorTarget, "sensor.tomorrow")'), false);
+    assert.equal(run('assignInspectorEntity(picker.inspectorTarget, "sensor.backup")'), true);
+    assert.equal(run("selectedWidget().forecast_day_3_entity_id"), "sensor.backup");
+  });
+}
+
 test("entity rows: names without the shared start, the ID while unnamed, Remove only for optional fields", () => {
   const run = setupInspector("sensor", "sensor.tr_value");
   run(`loadVacuumModeOptions = async () => {}; scheduleEntityAutocomplete = () => {};
@@ -293,6 +342,22 @@ for (const [input, type, entity, property, firstChecked, firstValue, secondValue
     assert.equal(run(`savedLayout.pages[0].widgets[0].${property}`), secondValue);
   });
 }
+
+test("solar baseline: enter, save, restore, clear and re-enter", async () => {
+  const run = setupInspector("solar_forecast", "sensor.solar");
+  run("renderEntityOptions = () => {}");
+  run("el.fSolarForecastBaseline.value = '17.5'; el.fSolarForecastBaseline.dispatch('change')");
+  await run("el.saveBtn.onclick()");
+  assert.equal(run("savedLayout.pages[0].widgets[0].solar_forecast_baseline_kwh"), 17.5);
+  run("editor.layout = savedLayout; el.fSolarForecastBaseline.value = ''; renderInspector()");
+  assert.equal(run("el.fSolarForecastBaseline.value"), "17.5");
+  run("el.fSolarForecastBaseline.value = '0'; el.fSolarForecastBaseline.dispatch('change')");
+  await run("el.saveBtn.onclick()");
+  assert.equal(run("'solar_forecast_baseline_kwh' in savedLayout.pages[0].widgets[0]"), false);
+  run("el.fSolarForecastBaseline.value = '15'; el.fSolarForecastBaseline.dispatch('change')");
+  await run("el.saveBtn.onclick()");
+  assert.equal(run("savedLayout.pages[0].widgets[0].solar_forecast_baseline_kwh"), 15);
+});
 
 test("price selector restores saved state when selecting widgets and after save/reload", async () => {
   const run = setupInspector("energy_price_forecast", "sensor.epex_spot_data_market_price");
@@ -1063,6 +1128,43 @@ for (const [input,key,entity] of [
     await run("el.saveBtn.onclick()"); assert.equal(run(`savedLayout.pages[0].widgets[0].${key}`), undefined);
   });
 }
+test("the Wallbox add button presets energy flow only for newly created widgets", async () => {
+  const run = setupInspector("wallbox_evcc", "select.legacy_mode");
+  run(`
+    renderAll = () => {
+      normalizeLayoutWidgets(editor.layout);
+      el.fEntity.value = selectedWidget()?.entity_id || "";
+      evccLoadInspector(selectedWidget());
+    };
+    apiGet = async url => url === "/api/layout" ? JSON.parse(JSON.stringify(savedLayout)) : {
+      status: "ready",
+      loadpoints: [{ id: "demo", entities: { entity_id: "select.demo_mode", evcc_grid_power_entity_id: "sensor.demo_grid" } }],
+    };
+    el.addEvccWallboxBtn.onclick();
+  `);
+  assert.equal(run("el.fEvccHeader.value"), "flow");
+  await run("Promise.resolve()");
+  assert.equal(run("selectedWidget().evcc_grid_power_entity_id"), "sensor.demo_grid");
+
+  await run("el.saveBtn.onclick()");
+  assert.equal(run("savedLayout.pages[0].widgets[1].evcc_header"), "flow");
+  assert.equal(await run("loadLayout()"), true);
+  run("editor.selectedWidgetId = selectedPage().widgets[1].id; renderAll()");
+  assert.equal(run("el.fEvccHeader.value"), "flow");
+
+  run("el.fEvccHeader.value = 'power'; el.fEvccHeader.dispatch('change'); duplicateWidget()");
+  assert.equal(run("selectedWidget().evcc_header"), "power");
+  await run("el.saveBtn.onclick()");
+  run("importLayoutFromText(JSON.stringify(savedLayout))");
+  assert.deepEqual(Array.from(run("selectedPage().widgets"), widget => widget.evcc_header),
+    [undefined, "power", "power"]);
+
+  run("editor.selectedWidgetId = selectedPage().widgets[0].id; duplicateWidget()");
+  assert.equal(run("el.fEvccHeader.value"), "");
+  assert.equal(run("selectedWidget().evcc_header"), undefined);
+  assert.equal(run("addWidget('empty_tile').evcc_header"), undefined);
+});
+
 test("wallbox header: choice, maximum and site sensors survive save, reload, switching and clearing", async () => {
   const run = setupInspector("wallbox_evcc", "select.demo_mode");
   run(`for (const key of ["fEvccPowerMaxWrap", "evccSiteFields"]) {
@@ -1593,4 +1695,128 @@ test("Color popup HEX and native picker events edit the model, save and reload",
   await run("el.saveBtn.onclick()");
   assert.equal(run("savedLayout.pages[0].widgets[0].energy_colors.grid"), "#000000");
   assert.equal(run("hexField.value"), "#000000");
+});
+
+function setupVacuumDiscovery() {
+  const run = setupInspector("vacuum_tile", "");
+  run(`
+    globalThis.lookups = new Map();
+    apiGet = async url => {
+      const params = new URLSearchParams(url.split("?")[1]);
+      if (params.get("domain") !== "vacuum_related") return { items: [] };
+      const search = params.get("search");
+      return new Promise(resolve => lookups.set(search, (items, truncated = false) => resolve({
+        domain: "vacuum_related", search, status: "ready", items, truncated,
+      })));
+    };
+    globalThis.chooseRobot = id => { el.fEntity.value = id; el.fEntity.dispatch("change"); };
+    globalThis.syncInspector = () => {
+      const widget = selectedWidget();
+      vacuumInspectorSelection(widget);
+      if (widget) {
+        el.fEntity.value = widget.entity_id || "";
+        for (const [, key, field] of VACUUM_SOURCES) el[field].value = widget[key] || "";
+      }
+    };
+    renderEntityOptions = () => {};
+    renderInspectorChange = () => layoutHistoryRecord();
+    renderAll = () => { syncInspector(); layoutHistoryRecord(); };
+    editor.activePane = "layout";
+    layoutHistoryReset();
+  `);
+  return run;
+}
+
+const vacuumExtraIds = 'VACUUM_SOURCES.map(([, key]) => selectedWidget()[key] || "").join("|")';
+const settleVacuumDiscovery = () => new Promise(resolve => setImmediate(resolve));
+
+test("adding a vacuum from the entity picker discovers its extras and undoes the entire addition", async () => {
+  const run = setupVacuumDiscovery();
+  run(`
+    addWidget("vacuum_tile", { entityId: "vacuum.robot" });
+    lookups.get("vacuum.robot")([{id: "image.plan", vacuum_role: "map"}]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run(vacuumExtraIds), "image.plan||");
+  assert.equal(run("layoutHistoryStep(-1); selectedPage().widgets.length"), 1);
+});
+
+test("selecting a vacuum applies its unique registry sources in one undo step", async () => {
+  const run = setupVacuumDiscovery();
+  run(`
+    chooseRobot("vacuum.roborock_q8_max");
+    lookups.get("vacuum.roborock_q8_max")([
+      {id: "image.erdgeschoss", vacuum_role: "map"},
+      {id: "select.programme", vacuum_role: "mode"},
+      {id: "sensor.charge", vacuum_role: "battery", device_class: "battery"},
+      {id: "camera.live", vacuum_role: "map"},
+      {id: "select.roborock_q8_max_dust_collection_mode"},
+      {id: "sensor.roborock_q8_max_other_battery", device_class: "battery"},
+    ]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run(vacuumExtraIds), "image.erdgeschoss|select.programme|sensor.charge");
+  assert.equal(run('layoutHistoryStep(-1); selectedWidget().entity_id'), "");
+  assert.equal(run(vacuumExtraIds), "||");
+  assert.equal(run('layoutHistoryStep(1); selectedWidget().entity_id'), "vacuum.roborock_q8_max");
+  assert.equal(run(vacuumExtraIds), "image.erdgeschoss|select.programme|sensor.charge");
+  await run('el.saveBtn.onclick()');
+  run('editor.layout = savedLayout; normalizeLayoutWidgets(editor.layout)');
+  assert.equal(run(vacuumExtraIds), "image.erdgeschoss|select.programme|sensor.charge");
+});
+
+test("ambiguous or incomplete vacuum lookups leave fields available for manual assignment", async () => {
+  const run = setupVacuumDiscovery();
+  run(`
+    chooseRobot("vacuum.two_maps");
+    el.fVacuumBattery.value = "sensor.custom_charge";
+    el.fVacuumBattery.dispatch("change");
+    lookups.get("vacuum.two_maps")([
+      {id: "image.downstairs", vacuum_role: "map"}, {id: "image.upstairs", vacuum_role: "map"},
+      {id: "sensor.detected_charge", vacuum_role: "battery", device_class: "battery"},
+    ]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run(vacuumExtraIds), "||sensor.custom_charge");
+  assert.equal(run('vacuumPickerSuggestions({slot: "secondary"}, "image", "").map(item => item.id).join()'),
+    "image.downstairs,image.upstairs");
+  run('assignInspectorEntity(inspectorEntityPickerTarget("secondary"), "image.custom_map")');
+  assert.equal(run(vacuumExtraIds), "image.custom_map||sensor.custom_charge");
+  run(`
+    chooseRobot("vacuum.partial");
+    lookups.get("vacuum.partial")([{id: "select.clean", vacuum_role: "mode"}], true);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run(vacuumExtraIds), "image.custom_map||sensor.custom_charge");
+});
+
+test("late vacuum lookups cannot change another robot, another selection or an undone edit", async () => {
+  const run = setupVacuumDiscovery();
+  run(`
+    chooseRobot("vacuum.first");
+    chooseRobot("vacuum.second");
+    lookups.get("vacuum.second")([]);
+    lookups.get("vacuum.first")([{id: "image.old", vacuum_role: "map"}]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run('selectedWidget().entity_id'), "vacuum.second");
+  assert.equal(run(vacuumExtraIds), "||");
+  run(`
+    chooseRobot("vacuum.pending");
+    editor.selectedWidgetId = null;
+    renderAll();
+    editor.selectedWidgetId = "graph";
+    renderAll();
+    lookups.get("vacuum.pending")([{id: "image.late", vacuum_role: "map"}]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run(vacuumExtraIds), "||");
+  run(`
+    chooseRobot("vacuum.undo");
+    layoutHistoryStep(-1);
+    lookups.get("vacuum.undo")([{id: "image.undone", vacuum_role: "map"}]);
+  `);
+  await settleVacuumDiscovery();
+  assert.equal(run('layoutHistoryStep(1); selectedWidget().entity_id'), "vacuum.undo");
+  assert.equal(run(vacuumExtraIds), "||");
 });

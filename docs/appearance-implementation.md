@@ -63,9 +63,11 @@ services. Custom accents may replace the active hue, never the condition for act
 The shared helper derives foreground contrast and press feedback from the surface.
 
 Play/Pause, Start/Pause/Resume and On/Off keep one stable position and change their symbol or label.
-The media player's Play/Pause uses `UI_CONTROL_PRIMARY`: it stays accented while available, including
-when paused, idle or off, so the next main action remains easy to find. Its symbol conveys the action;
-the track, progress and card convey playback state. Other primary controls retain their state-based roles.
+The media player's Play/Pause uses `UI_CONTROL_PRIMARY` when the action is enabled.
+Previous and Next require the corresponding capability while playing or paused. Playback controls
+keep their positions when disabled. If capability metadata is absent, the three buttons retain their
+legacy behavior for available entities. The play or pause symbol conveys the action, while the
+track, progress and card convey playback state.
 Pause/Resume is reversible; destructive abort stays separate. The vacuum primary also pauses
 return movement, so it stays active during return. Stop and Dock are secondary actions.
 Do not highlight Dock merely because a vacuum is docked.
@@ -169,7 +171,8 @@ slate blocks against a near-black page; Light uses pale blue-grey surfaces and a
 Custom themes can set the five `matte_*` colours in the editor. Older custom themes receive a
 light or dark fallback when loaded.
 
-- **Cards:** 12 px corners, full opacity, no visible border, outline, shadow or decorative gradient.
+- **Cards:** 12 px corners, full opacity and a 1 px inset outline in the theme's primary text colour at
+  30% opacity. The outline keeps touching cards distinct without taking space from their contents.
   Inactive and unavailable entities use `matte_card_off`; active entities use `matte_card_on`.
   Their colour is reapplied after Home Assistant state changes without accumulating tint.
 - **Inner controls:** at most 8 px corners. Tracks and fills use 8 px corners and a dark, flat
@@ -204,12 +207,8 @@ Translucent, floating panels with clear light reflections, as if cut from glass.
 - **Surfaces and edges**: translucent containers with a light **frosting tint** -- white mixed into the card's own
   background at about 12 % (`lv_color_mix(lv_color_white(), base, 32)`, i.e. roughly 10-15 %), not just a lower
   opacity of the same plain dark colour: a uniformly darkened colour reads as "dim", a white-tinted one reads as
-  "frosted glass". The light edge is **asymmetric on purpose** -- only the top and left side of the 1 px border are
-  drawn (`LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT`), at `LV_OPA_40`, as if light falls across the panel from one
-  direction, instead of a uniform all-around outline (which reads as a plain border, not a glass edge). Against a
-  page background with no contrast of its own, translucency has nothing to show through and Glass ends up
-  indistinguishable from Flat; `ui_style_glass_background()` (below) exists specifically so the content area is
-  never a flat single colour in Glass. The frosting is applied again after every state update (widgets restyle their
+  "frosted glass". A 1 px border uses the theme's primary text colour at 40% opacity on all four sides.
+  `ui_style_glass_background()` supplies the accent-tinted page gradient. The frosting is applied again after every state update (widgets restyle their
   background) but only mixes when the widget has changed its colour since: tiles that set their background once
   (room card, car) used to lighten further with every update until they looked grey.
 - **Fill levels and tracks**: tracks stay faint and near-transparent (see the cross-style exception above for the

@@ -5,6 +5,7 @@
 #include "ui/theme/theme_default.h"
 #include "ui/theme/theme_palette.h"
 #include "ui/theme/matte_title.h"
+#include "ui/theme/color_contrast.h"
 #include <string.h>
 
 
@@ -23,6 +24,15 @@ ui_style_kind_t ui_style_get(void)
 bool ui_style_has_depth(void)
 {
     return s_kind == UI_STYLE_GLOW || s_kind == UI_STYLE_GLASS;
+}
+
+lv_color_t ui_style_text_on_surface(lv_obj_t *surface, lv_color_t color)
+{
+    if (surface == NULL) {
+        return color;
+    }
+    const uint32_t bg = lv_color_to_u32(lv_obj_get_style_bg_color(surface, LV_PART_MAIN)) & 0xFFFFFF;
+    return lv_color_hex(ui_color_readable_on(lv_color_to_u32(color) & 0xFFFFFF, bg, UI_CONTRAST_TEXT_X100));
 }
 
 bool ui_style_is_flat(void)
@@ -113,10 +123,20 @@ void ui_style_action_button(lv_obj_t *btn, lv_obj_t *label, ui_control_role_t ro
     if (btn == NULL) return;
     const lv_color_t bg = ui_style_control_color(role, enabled);
     ui_style_button_auto(btn, bg, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
+    /* The LVGL default theme recolours a disabled object 50 % toward grey, children included, which left the label of
+     * a disabled action at 1.9:1 (Flat). The style dims the disabled button by its own colours instead. */
+    lv_obj_set_style_recolor_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DISABLED);
     lv_obj_set_state(btn, LV_STATE_DISABLED, !enabled);
-    lv_obj_set_style_opa(btn, enabled ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+    /* The disabled label keeps 3:1 on the button, clearly softer than an enabled one; the outline is dimmed. */
+    lv_obj_set_style_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_opa(btn, enabled ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
     if (label != NULL) {
-        const lv_color_t fg = enabled ? ui_style_button_icon_color(bg) : lv_color_hex(APP_UI_COLOR_TEXT_MUTED);
+        /* the surface as the style painted it (Glass lightens the base colour) */
+        const uint32_t bg_rgb = lv_color_to_u32(lv_obj_get_style_bg_color(btn, LV_PART_MAIN)) & 0xFFFFFF;
+        const lv_color_t fg = enabled ? ui_style_button_icon_color(bg)
+                                      : lv_color_hex(ui_color_readable_on(
+                                            ui_color_blend(APP_UI_COLOR_TEXT_MUTED, bg_rgb, 130), bg_rgb,
+                                            UI_CONTRAST_DISABLED_X100));
         lv_obj_set_style_text_color(label, fg, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, fg, LV_PART_MAIN | LV_STATE_PRESSED);
     }
@@ -292,9 +312,6 @@ static void flat_card(lv_obj_t *card)
  * opacity of the plain dark color alone (the previous version of this function) just reads as
  * "dim", especially over the uniform dark background the widget gallery screenshots it against
  * -- a real design review's complaint, confirmed side by side with flat there.
- * Light edge: only the top and left side lit, as if light falls from one direction, instead of a
- * uniform all-around outline, which reads as a plain border rather than a glass edge.
- *
  * Idempotent: the frosting mixes white into the card's *current* colour, and this runs after every
  * state update. Widgets that set their background on each update start from their base colour
  * again, but the room card and the car tile set theirs only once at creation, so each update
@@ -312,12 +329,12 @@ static void glass_card(lv_obj_t *card)
     }
     card_set_num(card, LV_STYLE_BG_OPA, LV_OPA_60);
     card_set_num(card, LV_STYLE_BORDER_WIDTH, 1);
-    card_set_num(card, LV_STYLE_BORDER_SIDE, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT);
-    card_set_color(card, LV_STYLE_BORDER_COLOR, lv_color_white());
+    card_set_num(card, LV_STYLE_BORDER_SIDE, LV_BORDER_SIDE_FULL);
+    card_set_color(card, LV_STYLE_BORDER_COLOR, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY));
     card_set_num(card, LV_STYLE_BORDER_OPA, LV_OPA_40);
 }
 
-/* Matte cards: opaque, no outline or shadow, a muted tint for an active entity. Widgets set their
+/* Matte cards: opaque with a muted tint for an active entity. Widgets set their
  * own background on every update, so the Matte colour is set again each time from the card's
  * explicit state (ui_style_card_set_active()). */
 static void matte_card(lv_obj_t *card)
@@ -327,7 +344,11 @@ static void matte_card(lv_obj_t *card)
     card_set_num(card, LV_STYLE_BG_GRAD_DIR, LV_GRAD_DIR_NONE);
     card_set_num(card, LV_STYLE_BORDER_WIDTH, 0);
     card_set_num(card, LV_STYLE_SHADOW_WIDTH, 0);
-    card_set_num(card, LV_STYLE_OUTLINE_WIDTH, 0);
+    /* Keep a visible seam between touching cards without adding to their padding. */
+    card_set_num(card, LV_STYLE_OUTLINE_WIDTH, 1);
+    card_set_num(card, LV_STYLE_OUTLINE_PAD, -1);
+    card_set_color(card, LV_STYLE_OUTLINE_COLOR, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY));
+    card_set_num(card, LV_STYLE_OUTLINE_OPA, LV_OPA_30);
     card_set_num(card, LV_STYLE_RADIUS, UI_STYLE_MATTE_CARD_RADIUS);
 }
 

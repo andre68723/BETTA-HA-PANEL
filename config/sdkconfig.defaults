@@ -200,6 +200,8 @@ CONFIG_LV_USE_CUSTOM_FONT_DEFAULT=y
 CONFIG_LV_FONT_FMT_TXT_LARGE=y
 CONFIG_LV_TXT_BREAK_CHARS=" ,.;:-_"
 CONFIG_LV_USE_SNAPSHOT=y
+# The join-the-setup-AP code on the Wi-Fi setup screen (ui/ui_boot_splash.c).
+CONFIG_LV_USE_QRCODE=y
 
 # LV_ASSERT_HANDLER_INCLUDE="assert.h" is inherited from a prior menuconfig
 # session; LVGL now treats the deprecation notice for it as a fatal

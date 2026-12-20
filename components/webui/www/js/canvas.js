@@ -163,6 +163,7 @@ function attachPageDrag(li, page) {
 }
 
 function renderPages() {
+  renderDeviceBars(); // page titles, icons and order are its tabs
   el.pagesList.innerHTML = "";
   for (const page of editor.layout.pages) {
     const li = document.createElement("li");
@@ -270,6 +271,7 @@ function renderPagesMini() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `mini-page-btn ${page.id === editor.selectedPageId ? "active" : ""}`;
+    if (page.id === editor.selectedPageId) button.setAttribute("aria-current", "page");
     const badge = pageIconEmoji(page);
     button.textContent = `${badge ? badge + " " : ""}${page.title || page.id}`;
     button.title = `${page.title || page.id} [${page.id}]`;
@@ -625,9 +627,13 @@ function geometryStyle(node, rect) {
 
 function selectWidgetLive(widgetId, selectedBox) {
   editor.selectedWidgetId = widgetId;
-  document.querySelectorAll(".widget-box.selected").forEach((node) => node.classList.remove("selected"));
+  document.querySelectorAll(".widget-box.selected").forEach((node) => {
+    node.classList.remove("selected");
+    node.setAttribute("aria-pressed", "false");
+  });
   if (selectedBox) {
     selectedBox.classList.add("selected");
+    selectedBox.setAttribute("aria-pressed", "true");
   }
   renderWidgets();
   renderInspector();
@@ -691,6 +697,7 @@ function attachDragAndResize(box, widget) {
         widget.rect.h = nextH;
         if (nextW !== startRect.w) autoGaugeName(widget);
         geometryStyle(box, widget.rect);
+        if (box.classList.contains("empty-tile")) geometryStyle(box.nextElementSibling, widget.rect);
         markOverlappingWidgets();
         renderInspector();
       }
@@ -732,6 +739,17 @@ function attachDragAndResize(box, widget) {
     captureTarget.addEventListener("pointercancel", onUp);
     captureTarget.addEventListener("lostpointercapture", onUp);
   };
+
+  // Keyboard: a tile that receives focus is selected (so the arrow keys move this one), Enter and Space select it.
+  box.addEventListener("focus", () => {
+    if (editor.selectedWidgetId !== widget.id && box.matches(":focus-visible")) selectWidgetLive(widget.id, box);
+  });
+  box.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target === box) {
+      event.preventDefault();
+      selectWidgetLive(widget.id, box);
+    }
+  });
 
   box.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
@@ -790,6 +808,8 @@ function renderCanvas() {
     return;
   }
   updateCanvasScale();
+  renderDeviceBars();
+  renderPageConfig();
   el.canvas.classList.toggle("panel4-readable", panel4Typography());
   el.canvas.classList.toggle("text-fixed", !previewTextAdaptive());
   el.canvas.classList.toggle("panel-large", CANVAS_WIDTH >= 1000); // APP_VIEW_WIDTH >= 1000 in the widgets
@@ -806,6 +826,8 @@ function renderCanvas() {
     return;
   }
   const page = selectedPage();
+  // Rebuilding the tiles drops the focus of a tile used with the keyboard; give it back below.
+  const focusedTile = document.activeElement?.classList?.contains("widget-box") ? document.activeElement.dataset.widgetId : null;
   el.canvas.innerHTML = "";
   if (!page) {
     el.canvasTitle.textContent = t("layout.canvas.title");
@@ -836,7 +858,6 @@ function renderCanvas() {
     box.classList.toggle("name-hidden", !widgetShowsName(widget));
     box.dataset.widgetId = widget.id;
     box.classList.toggle("overlapping", overlapping.has(widget.id));
-    box.style.zIndex = isEmptyTile ? "1" : "10";
     const previewState = isEmptyTile ? "design" : (editor.states.get(widget.entity_id) || "unavailable");
     box.classList.toggle("matte-on", ["on", "open", "playing", "home"].includes(String(previewState).toLowerCase()));
     let extraHint = "";
@@ -861,9 +882,22 @@ function renderCanvas() {
         <div class="resize-handle"></div>
       `;
     }
+    box.tabIndex = 0;
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-pressed", widget.id === editor.selectedWidgetId ? "true" : "false");
+    box.setAttribute("aria-label", `${previewTitle || widget.id}, ${widget.type}`);
+    box.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
     geometryStyle(box, widget.rect);
     attachDragAndResize(box, widget);
     el.canvas.appendChild(box);
+    if (isEmptyTile) {
+      // An empty tile stays behind the tiles placed on it, so its selection ring is drawn separately on top.
+      const ring = document.createElement("div");
+      ring.className = "empty-tile-ring";
+      geometryStyle(ring, widget.rect);
+      el.canvas.appendChild(ring);
+    }
+    if (widget.id === focusedTile) box.focus({ preventScroll: true });
   }
 }
 
@@ -880,6 +914,7 @@ function renderInspector() {
   renderEnergyTimelineColors(selectedWidget());
   updateInspectorPanels();
   const widget = selectedWidget();
+  vacuumInspectorSelection(widget);
   if (!widget) {
     renderReadabilityInspector(null);
     el.fTitle.value = "";
@@ -1012,6 +1047,7 @@ function renderInspector() {
       el.fSolarForecastDay6,
       el.fSolarForecastDay7,
       el.fSolarForecastBarMax,
+      el.fSolarForecastBaseline,
     ]) {
       if (input) input.value = "";
     }
@@ -1053,6 +1089,7 @@ function renderInspector() {
   }
   if (el.fRoomControls) el.fRoomControls.checked = widget.type === "room_tile" && widget.room_controls === true;
   if (el.fSolarForecastBarMax) el.fSolarForecastBarMax.value = widget.solar_forecast_bar_max_kwh > 0 ? String(widget.solar_forecast_bar_max_kwh) : "";
+  if (el.fSolarForecastBaseline) el.fSolarForecastBaseline.value = widget.solar_forecast_baseline_kwh > 0 ? String(widget.solar_forecast_baseline_kwh) : "";
   if (el.fSolarForecastBarOrientation) {
     el.fSolarForecastBarOrientation.value = normalizeSolarForecastBarOrientation(widget.solar_forecast_bar_orientation);
   }
@@ -1350,6 +1387,7 @@ function renderAll() {
   renderCanvas();
   updateCanvasScale();
   refreshInspectorLayout();
+  if (editor.haDiagnostics?.total) renderHaDiagnosticsBanner();
   // Every real edit goes through renderAll(); markDirty() compares the layout with the loaded/saved snapshot,
   // so a render that changed nothing (selecting a page or a widget) leaves the layout marked as saved.
   markDirty();
@@ -1936,6 +1974,9 @@ function addWidget(type, options = {}) {
     widget.secondary_entity_id = "";
     widget.tertiary_entity_id = "";
   }
+  if (type === "wallbox_evcc") {
+    widget.evcc_header = "flow";
+  }
   if (type === "bambu_printer") {
     widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : "Bambu printer";
   }
@@ -1944,10 +1985,6 @@ function addWidget(type, options = {}) {
     delete widget.secondary_entity_id;
     widget.room_entities = Array.isArray(options.roomEntities) ? options.roomEntities.slice(0, 7) : [];
   }
-  if (type === "vacuum_tile") {
-    const battery = suggestVacuumBatterySensor(entityId);
-    if (battery) widget.battery_entity_id = battery;
-  }
   if (type === "sonos_favorites") {
     widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : "Sonos Favorites";
     widget.secondary_entity_id = DEFAULT_SONOS_FAVORITES_SENSOR;
@@ -1955,7 +1992,7 @@ function addWidget(type, options = {}) {
 
   page.widgets.push(widget);
   editor.selectedWidgetId = id;
-  renderAll();
+  renderVacuumSelection(widget, "", renderAll);
   return widget;
 }
 
@@ -2033,9 +2070,12 @@ function applyInspector(options = {}) {
     : DEFAULT_BUTTON_MODE;
   const secondaryConfig = secondaryEntityConfigForWidgetType(widgetType);
   const tertiaryConfig = tertiaryEntityConfigForWidgetType(widgetType);
-  const nextEntityId = el.fEntity.value.trim() || pickDefaultEntityForWidgetType(widgetType, sliderDomain, buttonMode);
+  const typedEntityId = el.fEntity.value.trim();
+  const nextEntityId = widgetType === "vacuum_tile" ? typedEntityId :
+    typedEntityId || pickDefaultEntityForWidgetType(widgetType, sliderDomain, buttonMode);
 
-  const primaryEntityValid = entityMatchesWidgetType({ id: nextEntityId }, widgetType, sliderDomain, buttonMode);
+  const primaryEntityValid = (widgetType === "vacuum_tile" && !nextEntityId) ||
+    entityMatchesWidgetType({ id: nextEntityId }, widgetType, sliderDomain, buttonMode);
   if (!primaryEntityValid && !softEntityValidation) {
     const allowedDomains = allowedEntityDomainsForWidgetType(widgetType, sliderDomain, buttonMode);
     const allowedHint = allowedDomains.length ? allowedDomains.join(", ") : t("layout.status.expected_domain");
@@ -2067,6 +2107,12 @@ function applyInspector(options = {}) {
     } else {
       delete widget.solar_forecast_bar_max_kwh;
     }
+    const baseline = Number(el.fSolarForecastBaseline?.value);
+    if (Number.isFinite(baseline) && baseline > 0) {
+      widget.solar_forecast_baseline_kwh = baseline;
+    } else {
+      delete widget.solar_forecast_baseline_kwh;
+    }
     delete widget.secondary_entity_id;
   } else {
     delete widget.forecast_today_entity_id;
@@ -2077,6 +2123,7 @@ function applyInspector(options = {}) {
     delete widget.forecast_day_6_entity_id;
     delete widget.forecast_day_7_entity_id;
     delete widget.solar_forecast_bar_max_kwh;
+    delete widget.solar_forecast_baseline_kwh;
     delete widget.solar_forecast_bar_orientation;
   }
   for (const [key, input] of [
@@ -2258,8 +2305,8 @@ function applyInspector(options = {}) {
     } else {
       widget.secondary_entity_id = effectiveSecondaryEntityId;
     }
-  } else if (widgetType === "bambu_printer" || widgetType === "wallbox_evcc") {
-    delete widget.secondary_entity_id; // its bindings are named fields (js/bambu-printer.js), not the generic slots
+  } else if (widgetType === "bambu_printer" || widgetType === "wallbox_evcc" || widgetType === "solar_forecast") {
+    delete widget.secondary_entity_id; // These widgets use named bindings.
   } else {
     widget.secondary_entity_id = "";
   }
@@ -2402,7 +2449,7 @@ function applyInspector(options = {}) {
   );
   if (widget.rect.w !== previousWidth) autoGaugeName(widget);
   editor.selectedWidgetId = widget.id;
-  renderInspectorChange(refreshInspector);
+  renderVacuumSelection(widget, previousEntityId, () => renderInspectorChange(refreshInspector));
   return true;
 }
 
@@ -2653,6 +2700,7 @@ function importLayoutFromText(text) {
   }
   layoutHistoryBoundary();
   const parsed = JSON.parse(text); // a syntax error's own message is already specific enough
+  if (parsed?.format === PAGE_FILE_FORMAT) throw new Error(t("layout.status.is_page_file"));
   if (!parsed || !Array.isArray(parsed.pages)) {
     throw new Error(t("layout.status.invalid_json"));
   }

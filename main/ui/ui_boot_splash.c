@@ -70,6 +70,14 @@ extern const lv_image_dsc_t SMART86OS_Betta;
 #define SPLASH_TITLE_GAP 18
 #define SPLASH_STATUS_GAP 14
 #define SPLASH_TITLE_W 640
+/* Wi-Fi setup layout. The white card is the code's quiet zone: four modules of a 33-module code at 8 px each. */
+#define SPLASH_QR_SIZE 264
+#define SPLASH_QR_QUIET 32
+#define SPLASH_QR_GAP 12
+
+#if !LV_USE_QRCODE
+#error "CONFIG_LV_USE_QRCODE is off: delete build/<variant>/sdkconfig so config/sdkconfig.defaults applies again"
+#endif
 
 typedef struct {
     lv_obj_t *root;
@@ -77,6 +85,8 @@ typedef struct {
     lv_obj_t *progress;
     lv_obj_t *title;
     lv_obj_t *status;
+    lv_obj_t *qr_card;
+    lv_obj_t *qr_hint;
     lv_timer_t *timer;
     uint8_t progress_value;
     uint8_t status_line_count;
@@ -128,6 +138,30 @@ static int64_t splash_now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
+/* Title above status lines; in the setup layout the whole column (title, code, hint, lines) is centred. */
+static void splash_layout(void)
+{
+    if (s_splash.title == NULL || s_splash.status == NULL) {
+        return;
+    }
+    if (s_splash.qr_card == NULL) {
+        lv_obj_align_to(s_splash.status, s_splash.title, LV_ALIGN_OUT_BOTTOM_MID, s_status_x_offset, SPLASH_STATUS_GAP);
+        return;
+    }
+    lv_obj_update_layout(s_splash.root);
+    int32_t title_h = lv_obj_get_height(s_splash.title);
+    int32_t card_h = lv_obj_get_height(s_splash.qr_card);
+    int32_t hint_h = lv_obj_get_height(s_splash.qr_hint);
+    int32_t total = title_h + card_h + hint_h + lv_obj_get_height(s_splash.status) + 3 * SPLASH_QR_GAP;
+    int32_t y = LV_MAX((APP_VIEW_HEIGHT - total) / 2, 0);
+    lv_obj_align(s_splash.title, LV_ALIGN_TOP_MID, 0, y);
+    y += title_h + SPLASH_QR_GAP;
+    lv_obj_align(s_splash.qr_card, LV_ALIGN_TOP_MID, 0, y);
+    y += card_h + SPLASH_QR_GAP;
+    lv_obj_align(s_splash.qr_hint, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_align(s_splash.status, LV_ALIGN_TOP_MID, 0, y + hint_h + SPLASH_QR_GAP);
+}
+
 static void splash_render_status_lines(void)
 {
     if (s_splash.status == NULL) {
@@ -157,9 +191,7 @@ static void splash_render_status_lines(void)
     lv_label_set_text(s_splash.status, text);
     lv_obj_set_width(s_splash.status, s_status_width);
     lv_obj_set_style_text_align(s_splash.status, s_status_text_align, LV_PART_MAIN);
-    if (s_splash.title != NULL) {
-        lv_obj_align_to(s_splash.status, s_splash.title, LV_ALIGN_OUT_BOTTOM_MID, s_status_x_offset, SPLASH_STATUS_GAP);
-    }
+    splash_layout();
 }
 
 static void splash_add_status_line(const char *status_text)
@@ -366,9 +398,7 @@ void ui_boot_splash_set_title(const char *title_text)
     if (s_splash.progress != NULL) {
         lv_obj_align_to(s_splash.title, s_splash.progress, LV_ALIGN_OUT_BOTTOM_MID, 0, SPLASH_TITLE_GAP);
     }
-    if (s_splash.status != NULL) {
-        lv_obj_align_to(s_splash.status, s_splash.title, LV_ALIGN_OUT_BOTTOM_MID, s_status_x_offset, SPLASH_STATUS_GAP);
-    }
+    splash_layout();
     display_unlock();
 }
 
@@ -433,6 +463,42 @@ void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_o
     }
     s_status_text_align = centered ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT;
     s_status_x_offset = x_offset;
+    splash_render_status_lines();
+    display_unlock();
+}
+
+void ui_boot_splash_set_wifi_qr(const char *payload, const char *hint)
+{
+    if (payload == NULL || payload[0] == '\0' || s_splash.root == NULL || s_splash.status == NULL) {
+        return;
+    }
+    if (!display_lock(200)) {
+        ESP_LOGW(TAG_UI, "Wi-Fi QR code: display_lock timeout");
+        return;
+    }
+    if (s_splash.qr_card == NULL) {
+        s_splash.qr_card = lv_obj_create(s_splash.root);
+        lv_obj_remove_style_all(s_splash.qr_card);
+        lv_obj_set_size(s_splash.qr_card, SPLASH_QR_SIZE + 2 * SPLASH_QR_QUIET, SPLASH_QR_SIZE + 2 * SPLASH_QR_QUIET);
+        lv_obj_set_style_bg_color(s_splash.qr_card, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(s_splash.qr_card, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(s_splash.qr_card, 8, LV_PART_MAIN);
+        lv_obj_set_scrollable(s_splash.qr_card, false);
+        lv_obj_t *qr = lv_qrcode_create(s_splash.qr_card);
+        lv_qrcode_set_size(qr, SPLASH_QR_SIZE);
+        lv_qrcode_set_data(qr, payload);
+        lv_obj_center(qr);
+
+        s_splash.qr_hint = lv_label_create(s_splash.root);
+        lv_obj_set_style_text_color(s_splash.qr_hint, lv_color_hex(SPLASH_TITLE_HEX), LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_splash.qr_hint, splash_status_font(), LV_PART_MAIN);
+        lv_obj_set_width(s_splash.qr_hint, SPLASH_TITLE_W);
+        lv_obj_set_style_text_align(s_splash.qr_hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_hidden(s_splash.emblem, true);
+        lv_obj_set_hidden(s_splash.progress, true);
+    }
+    lv_label_set_text(s_splash.qr_hint, hint != NULL ? hint : "");
+    s_status_width = SPLASH_TITLE_W;
     splash_render_status_lines();
     display_unlock();
 }

@@ -1,0 +1,49 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [
+      "site/**",
+      "build/**",
+      ".local/**",
+      "managed_components/**",
+      "release/**"
+    ],
+    "ignoreValues": [
+      {
+        "rule": "codex-grid-background",
+        "value": "*",
+        "files": [
+          "components/webui/www/css/style-glass.css",
+          "components/webui/www/index.html",
+          "components/webui/www/styles.css"
+        ],
+        "createdAt": "2026-11-21T17:25:47.738Z",
+        "reason": "Agent: #canvas grid lines mirror the panel's tile grid, functional not decorative"
+      },
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "createdAt": "2026-11-21T17:25:59.693Z",
+        "reason": "Agent: existing editor heading face, documented in DESIGN.md; no brief to replace it"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "components/webui/www/index.html"
+        ],
+        "createdAt": "2026-11-21T17:27:35.431Z",
+        "reason": "Agent: 11px text only in scaled tile previews (.tp-*) mirroring panel text; editor chrome measured >=12px (page chips raised from 11px on 2026-12-06) by test_visible_chrome_text_is_at_least_12px in tests/tools/test_editor_browser.py, layout and settings panes at 1440 and 390 wide"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "components/webui/www/index.html"
+        ],
+        "createdAt": "2026-11-21T17:27:35.453Z",
+        "reason": "Agent: radial gradient is the .tp-icon-dot preview of a panel icon dot, not a page halo; page halos were removed"
+      }
+    ]
+  }
+}

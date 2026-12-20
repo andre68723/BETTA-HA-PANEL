@@ -67,9 +67,14 @@
 #canvas .tp-room-side, #canvas .tp-room-chips i, #canvas .tp-room-action { font-size: var(--meta); }
 
 /* weather: day LABEL, high and low VALUE, rain META; the current reading LABEL */
-#canvas .tp-day span { font-size: var(--label); }
+/* One fixed row for the day name; a long one ("Today") takes the smaller role in it, like ui_text_fit() on the panel. */
+#canvas .tp-day span { font-size: var(--label); flex: none; height: calc(var(--label) * 1.35); line-height: calc(var(--label) * 1.35); }
+#canvas .tp-day span.tp-day-fit { font-size: var(--meta); }
 #canvas .tp-day b, #canvas .tp-day small { font-size: var(--value); }
 #canvas .tp-day .tp-rain { font-size: var(--meta); }
+/* One line each, clipped like the panel (LV_LABEL_LONG_CLIP): a wrapped amount would move that card's rows. */
+#canvas .tp-day { min-width: 0; }
+#canvas .tp-day :is(span, b, small, .tp-rain) { max-width: 100%; white-space: nowrap; overflow: hidden; }
 #canvas .tp-wx-head b { font-size: var(--label); }
 #canvas .tp-wx-head small { font-size: var(--meta); }
 #canvas .tp-weather-main b { font-size: var(--label); }
@@ -269,6 +274,10 @@ body:is([data-ui-style="glow"], [data-ui-style="glass"]) #canvas .tp-media .tp-v
 #canvas .solar-preview-title, #canvas .solar-preview-unit { font-size: var(--label); font-weight: 500; }
 #canvas .solar-preview-row strong, #canvas .solar-preview-col strong { font-size: var(--label); font-weight: 500; color: var(--pv-muted); }
 #canvas .solar-preview-row span, #canvas .solar-preview-col span { font-size: var(--value); font-weight: 500; }
+#canvas .solar-preview-row span.solar-preview-above, #canvas .solar-preview-col span.solar-preview-above { color: var(--pv-solar-above, #22d164); }
+body:is([data-ui-style="glow"], [data-ui-style="glass"]) #canvas .solar-preview span.solar-preview-above { color: var(--pv-solar-above-depth, #4fcb7e); }
+#canvas .solar-preview-body.has-baseline .solar-preview-row { grid-template-columns: var(--solar-label) minmax(0, 1fr) var(--solar-value); gap: 8px; }
+#canvas .solar-preview-baseline-label { align-self: center; color: var(--pv-soft); white-space: nowrap; }
 
 /* todo (w_todo.c): name, count and entries META in 56 px rows with a 34 px check circle */
 #canvas .tp-todo .tp-row { min-height: 56px; padding: 0 10px; gap: 14px; background: transparent; border: 1px solid color-mix(in srgb, var(--pv-text) 18%, transparent); font-weight: 500; }
@@ -310,7 +319,7 @@ body:is([data-ui-style="glow"], [data-ui-style="glass"]) #canvas .tp-media .tp-v
 
 /* 10-inch boards (#canvas.text-fixed, previewTextAdaptive()): the widgets keep their fixed rows. Solar shows no unit header;
  * the 3-day weather a large icon, the temperature over a two-line condition and the report beside them, cards up to 96 px. */
-#canvas.text-fixed .solar-preview-unit { display: none; }
+#canvas.text-fixed .solar-preview-unit:not(.solar-preview-baseline-label) { display: none; }
 #canvas .tp-wx-fixed { align-items: center; gap: 6px; }
 #canvas .tp-wx-fixed > i { flex: none; width: var(--icon); font-size: calc(var(--icon) * 0.7); line-height: 1; text-align: center; }
 #canvas .tp-wx-fixed > div { flex: none; display: flex; flex-direction: column; gap: 4px; width: 200px; }

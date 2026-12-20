@@ -13,6 +13,8 @@
 #include "cJSON.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "lwip/inet.h"
+#include "lwip/sockets.h"
 
 #include "app_config.h"
 #include "bsp/display.h"
@@ -25,6 +27,7 @@
 #include "ha/ha_client.h"
 #include "net/mqtt_mgr.h"
 #include "net/wifi_mgr.h"
+#include "net/wifi_ipv4_trial.h"
 #include "settings/i18n_store.h"
 #include "app_events.h"
 #include "net/time_sync.h"
@@ -177,9 +180,10 @@ static bool normalize_ui_language(char *language, size_t language_len)
 /* Signature of everything that needs the UI to be rebuilt when it changes. */
 static void ui_settings_signature(const runtime_settings_t *s, char *out, size_t out_len)
 {
-    snprintf(out, out_len, "%s|%s|%s|%s|%s|%d|%s|%s|%d", s->ui_language, s->ui_style, s->topbar_left_slots[0],
+    snprintf(out, out_len, "%s|%s|%s|%s|%s|%d|%s|%s|%d|%d|%d|%s|%s", s->ui_language, s->ui_style, s->topbar_left_slots[0],
         s->topbar_left_slots[1], s->topbar_left_slots[2], s->topbar_weather_enabled ? 1 : 0,
-        s->topbar_weather_entity_id, s->topbar_stock_entity_id, s->ui_text_step);
+        s->topbar_weather_entity_id, s->topbar_stock_entity_id, s->ui_text_step,
+        s->topbar_sonos_alarm_visible, s->topbar_sonos_alarm_wake, s->topbar_sonos_alarm_entity, s->topbar_sonos_alarm_player);
 }
 
 static void apply_hardware_settings_live(const runtime_settings_t *settings)
@@ -271,6 +275,12 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(wifi, "ssid", settings->wifi_ssid);
     cJSON_AddStringToObject(wifi, "country_code", settings->wifi_country_code);
     cJSON_AddStringToObject(wifi, "bssid", settings->wifi_bssid);
+    const wifi_ipv4_t *trial = wifi_ipv4_trial_candidate();
+    wifi_ipv4_add_json(wifi, "static_ipv4", trial != NULL ? trial : &settings->wifi_ipv4);
+    cJSON_AddBoolToObject(wifi, "static_ipv4_trial", trial != NULL);
+    char current_ip[WIFI_IPV4_TEXT_LEN] = {0};
+    (void)wifi_mgr_get_sta_ip(current_ip, sizeof(current_ip));
+    cJSON_AddStringToObject(wifi, "ipv4_address", current_ip);
     cJSON_AddBoolToObject(wifi, "password_set", settings->wifi_password[0] != '\0');
     cJSON_AddBoolToObject(wifi, "configured", runtime_settings_has_wifi(settings));
     cJSON_AddBoolToObject(wifi, "connected", wifi_mgr_is_connected());
@@ -368,6 +378,10 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
     cJSON_AddItemToObject(topbar, "left_slots", topbar_left_slots);
     cJSON_AddStringToObject(topbar, "weather_entity_id", settings->topbar_weather_entity_id);
     cJSON_AddStringToObject(topbar, "stock_entity_id", settings->topbar_stock_entity_id);
+    cJSON_AddBoolToObject(topbar, "sonos_alarm_visible", settings->topbar_sonos_alarm_visible);
+    cJSON_AddBoolToObject(topbar, "sonos_alarm_wake", settings->topbar_sonos_alarm_wake);
+    cJSON_AddStringToObject(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity);
+    cJSON_AddStringToObject(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player);
     cJSON_AddItemToObject(root, "topbar", topbar);
 
     cJSON_AddNumberToObject(hardware, "active_brightness", settings->hardware_active_brightness_percent);
@@ -537,6 +551,44 @@ static bool topbar_has_slot(const runtime_settings_t *settings, const char *slot
     return false;
 }
 
+static uint32_t request_local_ipv4(httpd_req_t *req)
+{
+    struct sockaddr_storage address = {0};
+    socklen_t len = sizeof(address);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&address, &len) != 0) return 0;
+    if (address.ss_family == AF_INET && len >= sizeof(struct sockaddr_in)) {
+        const struct sockaddr_in *ipv4 = (const struct sockaddr_in *)&address;
+        return ntohl(ipv4->sin_addr.s_addr);
+    }
+#if LWIP_IPV6
+    if (address.ss_family == AF_INET6 && len >= sizeof(struct sockaddr_in6)) {
+        const struct sockaddr_in6 *ipv6 = (const struct sockaddr_in6 *)&address;
+        const struct in6_addr *ip = &ipv6->sin6_addr;
+        if (IN6_IS_ADDR_V4MAPPED(ip)) {
+            uint32_t ipv4;
+            memcpy(&ipv4, &ip->s6_addr[12], sizeof(ipv4));
+            return ntohl(ipv4);
+        }
+    }
+#endif
+    return 0;
+}
+
+static esp_err_t confirm_static_ipv4(httpd_req_t *req)
+{
+    esp_err_t err = wifi_ipv4_trial_confirm(request_local_ipv4(req));
+    if (err == ESP_ERR_INVALID_STATE) {
+        return send_json_error(req, "409 Conflict", "No active static IPv4 trial");
+    }
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_json_error(req, "400 Bad Request", "Open the editor at the trial IPv4 address to confirm");
+    }
+    if (err != ESP_OK) return httpd_resp_send_500(req);
+
+    set_json_headers(req);
+    return httpd_resp_sendstr(req, "{\"ok\":true,\"rebooting\":false}");
+}
+
 esp_err_t api_settings_put_handler(httpd_req_t *req)
 {
     if (req->content_len <= 0 || req->content_len > APP_SETTINGS_MAX_JSON_LEN) {
@@ -565,6 +617,18 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         return send_json_error(req, "400 Bad Request", "Invalid JSON");
     }
 
+    cJSON *confirm = cJSON_GetObjectItemCaseSensitive(root, "confirm_static_ipv4");
+    if (confirm != NULL) {
+        bool valid = cJSON_IsTrue(confirm) && cJSON_GetArraySize(root) == 1;
+        cJSON_Delete(root);
+        return valid ? confirm_static_ipv4(req) :
+            send_json_error(req, "400 Bad Request", "Send confirm_static_ipv4: true on its own");
+    }
+    if (wifi_ipv4_trial_candidate() != NULL) {
+        cJSON_Delete(root);
+        return send_json_error(req, "409 Conflict", "Confirm the trial IPv4 address before saving settings");
+    }
+
     /* settings[1] keeps the stored values for "reboot": "auto"; one allocation, so every
      * free(settings) below releases both. */
     runtime_settings_t *settings = calloc(2, sizeof(runtime_settings_t));
@@ -583,7 +647,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         return send_json_error(req, "500 Internal Server Error", "Stored settings could not be read; nothing was changed");
     }
     settings[1] = settings[0];
-    char ui_sig_before[512];
+    char ui_sig_before[768];
     ui_settings_signature(settings, ui_sig_before, sizeof(ui_sig_before));
     char old_saver_mode[sizeof(settings->hardware_saver_mode)];
     char old_saver_weather_entity_id[sizeof(settings->hardware_saver_weather_entity_id)];
@@ -675,6 +739,12 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             wifi, "country_code", settings->wifi_country_code, sizeof(settings->wifi_country_code), &invalid_type, &too_long);
         (void)update_string_setting(
             wifi, "bssid", settings->wifi_bssid, sizeof(settings->wifi_bssid), &invalid_type, &too_long);
+        const cJSON *ipv4 = cJSON_GetObjectItemCaseSensitive(wifi, "static_ipv4");
+        if (ipv4 != NULL && !wifi_ipv4_from_json(ipv4, &settings->wifi_ipv4)) {
+            cJSON_Delete(root);
+            free(settings);
+            return send_json_error(req, "400 Bad Request", "Invalid Wi-Fi static IPv4 settings");
+        }
     }
     if (cJSON_IsObject(ha)) {
         (void)update_string_setting(
@@ -772,6 +842,12 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         (void)update_string_setting(
             topbar, "stock_entity_id", settings->topbar_stock_entity_id, sizeof(settings->topbar_stock_entity_id),
             &invalid_type, &too_long);
+        (void)update_bool_setting(topbar, "sonos_alarm_visible", &settings->topbar_sonos_alarm_visible, &invalid_type);
+        (void)update_bool_setting(topbar, "sonos_alarm_wake", &settings->topbar_sonos_alarm_wake, &invalid_type);
+        (void)update_string_setting(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity,
+            sizeof(settings->topbar_sonos_alarm_entity), &invalid_type, &too_long);
+        (void)update_string_setting(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player,
+            sizeof(settings->topbar_sonos_alarm_player), &invalid_type, &too_long);
     }
     if (cJSON_IsObject(topbar)) {
         settings->topbar_weather_enabled = topbar_has_slot(settings, "weather");
@@ -918,6 +994,15 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         free(settings);
         return send_json_error(req, "400 Bad Request", "entity ids must look like domain.object_id (lowercase letters, digits, underscore)");
     }
+    const char *alarm_entity = settings->topbar_sonos_alarm_entity;
+    const char *alarm_player = settings->topbar_sonos_alarm_player;
+    if (((alarm_entity[0] || settings->topbar_sonos_alarm_visible) &&
+            (!entity_id_valid(alarm_entity) || strncmp(alarm_entity, "switch.", 7) != 0)) ||
+        ((alarm_player[0] || settings->topbar_sonos_alarm_visible) &&
+            (!entity_id_valid(alarm_player) || strncmp(alarm_player, "media_player.", 13) != 0))) {
+        free(settings);
+        return send_json_error(req, "400 Bad Request", "Choose a Sonos alarm switch and a media player");
+    }
     if (!has_ws_scheme(settings->ha_ws_url)) {
         free(settings);
         return send_json_error(req, "400 Bad Request", "ha.ws_url must start with ws:// or wss://");
@@ -946,7 +1031,10 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     if (settings->wifi_ssid[0] == '\0') {
         settings->wifi_password[0] = '\0';
         settings->wifi_bssid[0] = '\0';
+        settings->wifi_ipv4 = (wifi_ipv4_t){0};
     }
+    settings->wifi_ipv4_pending = settings->wifi_ipv4.ip != 0 &&
+        (settings->wifi_ipv4_pending || settings_wifi_need_restart(&settings[1], settings));
     if (settings->ntp_server[0] == '\0') {
         strlcpy(settings->ntp_server, APP_NTP_SERVER, sizeof(settings->ntp_server));
     }
@@ -979,6 +1067,8 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             reboot = true;
         }
     }
+    char confirm_ip[WIFI_IPV4_TEXT_LEN] = {0};
+    if (reboot && settings->wifi_ipv4_pending) wifi_ipv4_format(settings->wifi_ipv4.ip, confirm_ip);
     esp_err_t save_err = runtime_settings_save(settings);
     /* Commit the password only after every field has passed validation and the
      * settings save succeeded. A rejected PUT must never change authentication. */
@@ -1005,9 +1095,14 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             app_event_t protection_event = {.type = EV_DISPLAY_PROTECTION_UPDATED};
             (void)app_events_publish(&protection_event, pdMS_TO_TICKS(20));
         }
-        if (saver_source_changed)
+        const bool alarm_subscription_changed =
+            settings->topbar_sonos_alarm_visible != settings[1].topbar_sonos_alarm_visible ||
+            strcmp(settings->topbar_sonos_alarm_entity, settings[1].topbar_sonos_alarm_entity) != 0 ||
+            strcmp(settings->topbar_sonos_alarm_player, settings[1].topbar_sonos_alarm_player) != 0;
+        if (saver_source_changed || alarm_subscription_changed) {
             (void)ha_client_notify_layout_updated();
-        char ui_sig_after[512];
+        }
+        char ui_sig_after[768];
         ui_settings_signature(settings, ui_sig_after, sizeof(ui_sig_after));
         if (strcmp(ui_sig_before, ui_sig_after) != 0) {
             /* Language, appearance or top bar changed: the UI task re-reads them and rebuilds the pages. */
@@ -1026,6 +1121,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     }
     cJSON_AddBoolToObject(resp, "ok", true);
     cJSON_AddBoolToObject(resp, "rebooting", reboot);
+    if (confirm_ip[0] != '\0') cJSON_AddStringToObject(resp, "confirm_ipv4_at", confirm_ip);
     char *payload = cJSON_PrintUnformatted(resp);
     cJSON_Delete(resp);
     if (payload == NULL) {

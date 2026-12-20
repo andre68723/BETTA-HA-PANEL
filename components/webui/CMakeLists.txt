@@ -17,12 +17,14 @@ set(WEBUI_JS_SOURCES
     js/ui-basics.js
     js/inspector-hints.js
     js/translations.js
+    js/wifi-ipv4.js
     js/settings.js
     js/brightness-test.js
     js/update-check.js
     js/entity-search-rules.js
     js/room-air.js
     js/layout-model.js
+    js/vacuum-sources.js
     js/pickers.js
     js/readability.js
     js/bambu-printer.js
@@ -34,13 +36,16 @@ set(WEBUI_JS_SOURCES
     js/tile-previews.js
     js/layout-history.js
     js/widget-actions.js
+    js/page-transfer.js
     js/energy-canvas-preview.js
     js/canvas.js
+    js/device-bars.js
     js/inspector-layout.js
     js/room-import.js
     js/bind.js
     js/theme.js
     js/menus.js
+    js/image-copy.js
     js/lvgl-preview.js
     js/main.js)
 
@@ -62,7 +67,8 @@ set(WEBUI_CSS_SOURCES
     css/stock-quotes.css
     css/preview-roles.css
     css/inspector.css
-    css/live-preview.css)
+    css/live-preview.css
+    css/device-bars.css)
 
 set(WEBUI_JS_DEPENDS "")
 set(_webui_js_fingerprint "")

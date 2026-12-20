@@ -172,6 +172,12 @@ function normalizeLayoutWidgets(layout) {
         } else {
           delete widget.solar_forecast_bar_max_kwh;
         }
+        const baseline = Number(widget.solar_forecast_baseline_kwh);
+        if (Number.isFinite(baseline) && baseline > 0) {
+          widget.solar_forecast_baseline_kwh = baseline;
+        } else {
+          delete widget.solar_forecast_baseline_kwh;
+        }
         delete widget.secondary_entity_id;
         delete widget.tertiary_entity_id;
       } else if (widget.type === "sonos_favorites") {
@@ -199,7 +205,7 @@ function normalizeLayoutWidgets(layout) {
 
 function setStatus(text, isError = false) {
   el.status.textContent = text;
-  el.status.style.color = isError ? "#ff8f94" : "#9db0c3";
+  el.status.style.color = isError ? "var(--status-error)" : "var(--muted)";
 }
 
 // Unsaved-changes tracking: clearDirty() (after loading and after saving, the only two moments the in-memory
@@ -249,6 +255,7 @@ function getWifiScanUi(scope = "settings") {
     return {
       scanButton: el.provScanWifiBtn,
       ssidInput: el.provWifiSsid,
+      countryInput: el.provWifiCountryCode,
       resultsSelect: el.provWifiScanResults,
       info: el.provWifiScanInfo,
     };
@@ -257,6 +264,7 @@ function getWifiScanUi(scope = "settings") {
   return {
     scanButton: el.scanWifiBtn,
     ssidInput: el.settingsWifiSsid,
+    countryInput: el.settingsWifiCountryCode,
     resultsSelect: el.settingsWifiScanResults,
     info: el.settingsWifiScanInfo,
   };
@@ -279,6 +287,22 @@ function setProvisioningInfo(stage, text, isError = false) {
 function normalizeCountryCode(value) {
   const normalized = (value || "").trim().toUpperCase();
   return /^[A-Z]{2}$/.test(normalized) ? normalized : "";
+}
+
+// Countries the radio accepts (esp_wifi_set_country_code in ESP-IDF).
+const WIFI_COUNTRY_CODES = new Set(("AT AU BE BG BR CA CH CN CY CZ DE DK EE ES FI FR GB GR HK HR HU IE IN IS IT JP KR " +
+  "LI LT LU LV MT MX NL NO NZ PL PT RO SE SI SK TW US").split(" "));
+
+// The region of the browser's preferred languages ("de-AT", "zh-Hans-CN"), for the Wi-Fi setup page.
+function browserCountryCode() {
+  const languages = Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : [navigator.language || ""];
+  for (const entry of languages) {
+    const region = String(entry || "").split("-").slice(1).find((part) => /^[A-Za-z]{2}$/.test(part));
+    if (region && WIFI_COUNTRY_CODES.has(region.toUpperCase())) return region.toUpperCase();
+  }
+  return "DE";
 }
 
 function normalizeBssid(value) {

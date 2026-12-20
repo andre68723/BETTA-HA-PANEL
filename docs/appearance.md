@@ -21,12 +21,12 @@ viewer. These are 1280 × 800 LVGL simulator renders from the firmware sources.
     <figcaption><strong>Glow</strong> · Raised cards, soft shadows and rounded controls.</figcaption>
   </figure>
   <figure>
-    <a href="img/examples/appearance-glass.png"><img src="img/examples/appearance-glass.png" alt="Glass appearance: translucent cards with highlighted edges" loading="lazy" width="1280" height="800"></a>
-    <figcaption><strong>Glass</strong> · Translucent cards and highlighted edges.</figcaption>
+    <a href="img/examples/appearance-glass.png"><img src="img/examples/appearance-glass.png" alt="Glass appearance: translucent cards with a fine border on all sides" loading="lazy" width="1280" height="800"></a>
+    <figcaption><strong>Glass</strong> · Translucent cards with a fine border on all sides.</figcaption>
   </figure>
   <figure>
-    <a href="img/examples/appearance-matte.png"><img src="img/examples/appearance-matte.png" alt="Matte appearance: opaque cards and broad touch controls" loading="lazy" width="1280" height="800"></a>
-    <figcaption><strong>Matte</strong> · Opaque surfaces and broad touch controls.</figcaption>
+    <a href="img/examples/appearance-matte.png"><img src="img/examples/appearance-matte.png" alt="Matte appearance: opaque cards with subtle edges and broad touch controls" loading="lazy" width="1280" height="800"></a>
+    <figcaption><strong>Matte</strong> · Opaque surfaces, subtle edges and broad touch controls.</figcaption>
   </figure>
 </div>
 
@@ -49,8 +49,8 @@ level. Those gradients stay meaningful in every style, including Flat and Matte.
 ## Button colours
 
 The theme accent (gold in Classic) marks an **active function, selected option or an explicitly highlighted primary action**.
-The media player's central **Play/Pause** button stays accented while available, including when paused or stopped;
-its symbol shows the next action. Previous and Next stay neutral.
+The media player's central **Play/Pause** button is accented when the player can perform the shown action.
+Previous and Next stay neutral. Unavailable playback actions stay in place and appear dimmed.
 A selected charging mode stays highlighted even when it is **Off** or the car is not charging.
 Vacuum Start/Pause and printer Pause/Resume are highlighted while the process runs;
 they become neutral when paused or stopped. Car preconditioning is highlighted while switched on.

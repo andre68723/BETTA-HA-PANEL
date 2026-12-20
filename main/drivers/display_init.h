@@ -16,6 +16,7 @@ void display_unlock(void);
 esp_err_t display_set_brightness_percent(int percent);
 void display_configure_brightness(int active_brightness_percent, int dim_brightness_percent, int dim_timeout_seconds);
 void display_note_activity(void);
+bool display_note_alarm_activity(void);
 
 /* Ambient light control (paneljc and Tab5 with cameras): upper limit for the backlight in
  * percent, 100 = no limit. display_is_dimmed() is true while the display is dimmed

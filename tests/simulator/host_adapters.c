@@ -18,6 +18,7 @@
 
 static ha_state_t s_states[APP_HA_MAX_STATES];
 static size_t s_state_count;
+static uint32_t s_state_revision;
 
 /* Host persistence has no shared flash mapping or OTA verification window. */
 bool flash_gate_enter(uint32_t timeout_ms) { (void)timeout_ms; return true; }
@@ -25,6 +26,7 @@ void flash_gate_leave(void) {}
 
 void sim_host_state_add(const ha_state_t *state)
 {
+    ++s_state_revision;
     for (size_t i = 0; i < s_state_count; i++) {
         if (strcmp(s_states[i].entity_id, state->entity_id) == 0) {
             s_states[i] = *state;
@@ -43,6 +45,13 @@ bool ha_model_get_state(const char *entity_id, ha_state_t *out_state)
         }
     }
     return false;
+}
+
+bool ha_model_get_state_versioned(const char *id, ha_state_t *out, ha_state_version_t *version)
+{
+    if (!ha_model_get_state(id, out)) return false;
+    *version = (ha_state_version_t){ .revision = s_state_revision };
+    return true;
 }
 
 bool ha_model_get_entity_name(const char *entity_id, char *out, size_t out_len)
@@ -75,7 +84,19 @@ esp_err_t ui_bindings_set_light_color_temp_kelvin(const char *entity_id, int kel
 esp_err_t ui_bindings_set_light_rgb_color(const char *entity_id, uint8_t r, uint8_t g, uint8_t b)
 { (void)entity_id; (void)r; (void)g; (void)b; return ESP_OK; }
 esp_err_t ui_bindings_media_player_action(const char *entity_id, ui_bindings_media_action_t action)
-{ (void)entity_id; (void)action; return ESP_OK; }
+{
+    static const char *services[] = {
+        [UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE] = "media_play_pause",
+        [UI_BINDINGS_MEDIA_ACTION_STOP] = "media_stop",
+        [UI_BINDINGS_MEDIA_ACTION_NEXT] = "media_next_track",
+        [UI_BINDINGS_MEDIA_ACTION_PREVIOUS] = "media_previous_track",
+        [UI_BINDINGS_MEDIA_ACTION_PLAY] = "media_play",
+        [UI_BINDINGS_MEDIA_ACTION_PAUSE] = "media_pause",
+    };
+    char payload[APP_MAX_ENTITY_ID_LEN + 18];
+    snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", entity_id);
+    return ha_client_call_service("media_player", services[action], payload);
+}
 esp_err_t ui_bindings_media_player_set_shuffle(const char *entity_id, bool shuffle)
 { (void)entity_id; (void)shuffle; return ESP_OK; }
 esp_err_t ui_bindings_media_player_set_repeat(const char *entity_id, const char *repeat_mode)
@@ -229,6 +250,7 @@ esp_err_t ha_cover_fetcher_request(const char *entity_picture, int target_w, int
 }
 
 void display_note_activity(void) {}
+bool display_note_alarm_activity(void) { return true; }
 bool display_is_ready(void) { return true; }
 bool display_lock(uint32_t timeout_ms) { (void)timeout_ms; return true; }
 void display_unlock(void) {}

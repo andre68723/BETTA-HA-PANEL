@@ -76,11 +76,12 @@ function initSimpleUiMenus() {
     ev.preventDefault(); // Backspace must not navigate back
     deleteWidget();
   });
-  // Arrow keys nudge the selected widget (Shift = 1 px, otherwise one grid step).
+  // Arrow keys move the selected widget by one grid step; Shift+arrows (or Alt+arrows) resize it from the bottom right
+  // corner by the same step, within the limits of its type.
   document.addEventListener("keydown", (ev) => {
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const dir = arrows[ev.key];
-    if (!dir || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!dir || ev.ctrlKey || ev.metaKey) return;
     if (!layoutShortcutAllowed(ev)) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement &&
@@ -88,13 +89,8 @@ function initSimpleUiMenus() {
     const widget = selectedWidget();
     const page = selectedPage();
     if (!widget || !widget.rect || !page || isFixedPage(page)) return;
-    const step = ev.shiftKey ? 1 : GRID;
-    const nextX = clamp(widget.rect.x + dir[0] * step, 0, CANVAS_WIDTH - widget.rect.w);
-    const nextY = clamp(widget.rect.y + dir[1] * step, 0, CANVAS_HEIGHT - widget.rect.h);
     ev.preventDefault();
-    if (nextX === widget.rect.x && nextY === widget.rect.y) return;
-    widget.rect.x = nextX;
-    widget.rect.y = nextY;
+    if (!nudgeWidget(widget, dir, GRID, ev.shiftKey || ev.altKey)) return;
     renderCanvas();
     renderInspector();
     markDirty(); // this never goes through renderAll(), which would otherwise catch this
@@ -164,4 +160,25 @@ function closeAllDropdowns() {
   for (const toggle of document.querySelectorAll(".dropdown-toggle")) {
     toggle.setAttribute("aria-expanded", "false");
   }
+}
+
+// Moves a widget by `step` pixels per direction, or resizes it when `resize` is set; false when nothing changed.
+function nudgeWidget(widget, dir, step, resize = false) {
+  const rect = widget.rect;
+  let { x, y, w, h } = rect;
+  if (resize) {
+    const limits = widgetSizeLimits(widgetSizeType(widget));
+    const maxW = Math.min(limits.maxW, CANVAS_WIDTH);
+    const maxH = Math.min(limits.maxH, CANVAS_HEIGHT);
+    w = clamp(w + dir[0] * step, Math.min(limits.minW, maxW), Math.min(maxW, CANVAS_WIDTH - x));
+    h = clamp(h + dir[1] * step, Math.min(limits.minH, maxH), Math.min(maxH, CANVAS_HEIGHT - y));
+  } else {
+    x = clamp(x + dir[0] * step, 0, CANVAS_WIDTH - w);
+    y = clamp(y + dir[1] * step, 0, CANVAS_HEIGHT - h);
+  }
+  if (x === rect.x && y === rect.y && w === rect.w && h === rect.h) return false;
+  const widthChanged = w !== rect.w;
+  Object.assign(rect, { x, y, w, h });
+  if (widthChanged) autoGaugeName(widget);
+  return true;
 }

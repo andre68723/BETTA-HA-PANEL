@@ -418,6 +418,32 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
         /* 20 px is the smallest text on the 4-inch class. A status line wider than the room between the buttons and
          * the ring is dropped first; a block that still does not fit loses the word "Target" too, keeping the two
          * temperatures. */
+        if (sideways) {
+            /* The ring curves inwards away from its middle: at the outer edge of the text block (status line below,
+             * target above) the free width is the chord there, not the full inner diameter. */
+            const int half_stack = (lv_obj_get_height(ctx->target_label) + 2 + lv_obj_get_height(ctx->actual_label) +
+                                    2 + lv_obj_get_height(ctx->status_label)) / 2;
+            const int r2 = r_inner * r_inner - half_stack * half_stack;
+            const int chord = r2 > 0 ? (int)sqrtf((float)r2) : 0;
+            const int ring_side = open_left ? text_cx + text_w / 2 - (cx + chord - gap)
+                                            : (cx - chord + gap) - (text_cx - text_w / 2);
+            if (ring_side > 0) {
+                text_w -= ring_side;
+                text_cx += open_left ? -ring_side / 2 : ring_side / 2;
+                if (lv_obj_get_width(ctx->actual_label) > text_w) {
+                    lv_obj_set_style_text_font(ctx->actual_label, ui_font_role(UI_TEXT_VALUE), LV_PART_MAIN);
+                    lv_obj_update_layout(ctx->actual_label);
+                }
+                if (lv_obj_get_width(ctx->actual_label) > text_w) {
+                    lv_obj_set_style_text_font(ctx->actual_label, ui_font_role(UI_TEXT_LABEL), LV_PART_MAIN);
+                    lv_obj_update_layout(ctx->actual_label);
+                }
+                if (lv_obj_get_width(ctx->actual_label) > text_w) {
+                    lv_obj_set_style_text_font(ctx->actual_label, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
+                    lv_obj_update_layout(ctx->actual_label);
+                }
+            }
+        }
         bool with_status = lv_obj_get_width(ctx->status_label) <= text_w;
         const int stack_h = lv_obj_get_height(ctx->target_label) + 2 + lv_obj_get_height(ctx->actual_label) +
                             (with_status ? 2 + lv_obj_get_height(ctx->status_label) : 0);

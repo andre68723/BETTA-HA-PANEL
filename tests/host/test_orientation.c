@@ -146,6 +146,19 @@ static void layouts(void)
     assert(value(r,"y") == 100 && layout_orientation_rect_valid(widget(root,0),r,false));
     cJSON_Delete(root);
 }
+static void room_air_height(void)
+{
+    /* 150 px for the readings; a bound rating or window row needs the former 220 px. */
+    cJSON *low = cJSON_Parse("{\"x\":0,\"y\":0,\"w\":360,\"h\":150}");
+    cJSON *plain = cJSON_Parse("{\"type\":\"air_quality_tile\",\"temperature_entity_id\":\"sensor.t\",\"window_entity_id\":\"\"}");
+    cJSON *window = cJSON_Parse("{\"type\":\"air_quality_tile\",\"window_entity_id\":\"binary_sensor.w\"}");
+    cJSON *rating = cJSON_Parse("{\"type\":\"air_quality_tile\",\"native_rating_entity_id\":\"sensor.r\"}");
+    assert(layout_orientation_rect_valid(plain, low, false));
+    assert(!layout_orientation_rect_valid(window, low, false) && !layout_orientation_rect_valid(rating, low, false));
+    cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(low, "h"), 149);
+    assert(!layout_orientation_rect_valid(plain, low, false));
+    cJSON_Delete(low); cJSON_Delete(plain); cJSON_Delete(window); cJSON_Delete(rating);
+}
 int main(void)
 {
     sensor_policy();
@@ -157,6 +170,7 @@ int main(void)
     assert(display_geometry_set_rotation(270) && APP_VIEW_WIDTH == 1280);
     assert(!display_geometry_set_rotation(45) && display_geometry_rotation() == 270);
     layouts();
+    room_air_height();
     /* A full-width portrait solar card must survive validation and rendering;
      * its landscape maximum remains 640 pixels. */
     assert(layout_orientation_widget_limits("solar_forecast", "", true).max_w == 720);

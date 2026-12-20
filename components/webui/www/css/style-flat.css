@@ -12,9 +12,6 @@ body[data-ui-style="flat"] #canvas .widget-box {
   box-shadow: none;
 }
 
-body[data-ui-style="flat"] #canvas .widget-box.selected {
-  box-shadow: 0 0 0 5px rgba(0, 0, 0, 0.55);
-}
 body[data-ui-style="flat"] #canvas .tp-datetime b { font-weight: 600; }
 
 body[data-ui-style="flat"] #canvas .tp-day,
